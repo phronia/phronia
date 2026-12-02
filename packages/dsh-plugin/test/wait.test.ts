@@ -61,6 +61,7 @@ describe("phronia_wait", () => {
       required: ["subagentId", "state"],
     });
     expect(wait.definition.execute).toBeTypeOf("function");
+    expect(wait.definition.timeoutMs).toBeGreaterThan(0);
     expect(wait.definition).not.toHaveProperty("handler");
     expect(wait.definition).not.toHaveProperty("inputSchema");
   });

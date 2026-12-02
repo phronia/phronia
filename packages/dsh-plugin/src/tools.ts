@@ -31,6 +31,8 @@ export interface DshToolDefinition {
   output: DshToolOutput;
   execute: (args: unknown, exec?: unknown) => unknown;
   isConcurrencySafe?: (args: unknown) => boolean;
+  /** Host-enforced cooperative timeout budget in milliseconds. */
+  timeoutMs?: number;
 }
 
 export interface DshToolsService {

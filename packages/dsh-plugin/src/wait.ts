@@ -149,6 +149,11 @@ export function createWaitTool(
       ],
     },
     isConcurrencySafe: () => true,
+    // A child spawned by the plain `subagent` tool may settle before the
+    // parent calls wait and may not expose a catalog settlement record. The
+    // host timeout policy aborts exec.signal, and the waiter returns a
+    // fail-closed `aborted` result instead of hanging forever.
+    timeoutMs: 120_000,
     execute: async (rawInput: unknown, rawContext?: unknown) => {
       const input = asRecord(rawInput);
       const idValue =
