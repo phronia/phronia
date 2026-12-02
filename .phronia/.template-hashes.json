@@ -305,7 +305,7 @@
     ".claude/hooks/phronia-hook.py": "059fa88e4e32b3acd7c70c577549b396666101e1eadcb61bed7bd6e5c1d46407",
     ".cursor/hooks/phronia-hook.py": "059fa88e4e32b3acd7c70c577549b396666101e1eadcb61bed7bd6e5c1d46407",
     ".codex/hooks/phronia-hook.py": "059fa88e4e32b3acd7c70c577549b396666101e1eadcb61bed7bd6e5c1d46407",
-    ".opencode/plugins/phronia.js": "a8535ffb216bca635159764619ad7ff9c74200655021c516dcfaf177813555c3",
+    ".opencode/plugins/phronia.js": "e31f1b7fb44e8b646eac696886e0369607f34323554aa4bea6a682476a40cb84",
     ".claude/skills/phronia-coordinator/SKILL.md": "3153e6a28a0f8191eff7f47e78b6d030534d0d8dadb43f8b96a33321e539d7ac",
     ".cursor/skills/phronia-coordinator/SKILL.md": "9ab281255b4733f257174d9e8bb2e7830982a45d32e8f3ea71062bd76f56c95a",
     ".opencode/skills/phronia-coordinator/SKILL.md": "3153e6a28a0f8191eff7f47e78b6d030534d0d8dadb43f8b96a33321e539d7ac",
