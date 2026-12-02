@@ -1,9 +1,15 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hostEvidencePath } from "@phronia/core";
-import { collectDoctorReport } from "../../src/commands/doctor.js";
+import {
+  collectDoctorReport,
+  repairDshProjectTemplates,
+  runDoctorCommand,
+} from "../../src/commands/doctor.js";
+import { collectDshTemplates } from "../../src/configurators/dsh.js";
+import { computeHash } from "../../src/utils/template-hash.js";
 
 function writeEvidence(
   root: string,
@@ -162,5 +168,82 @@ describe("doctor dsh plugin evidence", () => {
       probe: false,
     }).platforms[0];
     expect(platform?.plugin.present).toBe(false);
+  });
+});
+
+describe("doctor dsh project asset repair", () => {
+  let root: string;
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "phronia-doctor-repair-"));
+    fs.mkdirSync(path.join(root, ".phronia"), { recursive: true });
+  });
+
+  afterEach(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  function writeHashes(hashes: Record<string, string>): void {
+    fs.writeFileSync(
+      path.join(root, ".phronia", ".template-hashes.json"),
+      JSON.stringify({ __version: 3, brand: "phronia", hashes }),
+    );
+  }
+
+  it("repairs missing and pristine dsh template drift", () => {
+    const desired = collectDshTemplates();
+    const guide = desired.get(".dsh/DSH.md");
+    expect(guide).toBeDefined();
+    fs.mkdirSync(path.join(root, ".dsh"), { recursive: true });
+    fs.writeFileSync(path.join(root, ".dsh", "DSH.md"), "stale template");
+    writeHashes({ ".dsh/DSH.md": computeHash("stale template") });
+
+    const result = repairDshProjectTemplates(root);
+    expect(result.changed).toContain(".dsh/DSH.md");
+    expect(fs.readFileSync(path.join(root, ".dsh", "DSH.md"), "utf8")).toBe(
+      guide,
+    );
+    // Missing role skills are created.
+    expect(result.changed).toContain(
+      ".dsh/skills/phronia-agent-implement/SKILL.md",
+    );
+  });
+
+  it("keeps a user-modified file untouched", () => {
+    fs.mkdirSync(path.join(root, ".dsh"), { recursive: true });
+    fs.writeFileSync(path.join(root, ".dsh", "DSH.md"), "my own guide");
+    writeHashes({ ".dsh/DSH.md": computeHash("a different version") });
+
+    const result = repairDshProjectTemplates(root);
+    expect(result.kept).toContain(".dsh/DSH.md");
+    expect(fs.readFileSync(path.join(root, ".dsh", "DSH.md"), "utf8")).toBe(
+      "my own guide",
+    );
+  });
+
+  it("is wired through runDoctorCommand --fix", () => {
+    fs.mkdirSync(path.join(root, ".dsh"), { recursive: true });
+    fs.writeFileSync(path.join(root, ".dsh", "DSH.md"), "stale template");
+    writeHashes({ ".dsh/DSH.md": computeHash("stale template") });
+    const write = vi
+      .spyOn(process.stdout, "write")
+      .mockImplementation(() => true);
+    try {
+      const exit = runDoctorCommand({
+        cwd: root,
+        platform: "dsh",
+        probe: false,
+        json: true,
+        fix: true,
+      });
+      expect(exit).toBe(0);
+      const output = write.mock.calls.map((call) => String(call[0])).join("");
+      const report = JSON.parse(output) as {
+        dshAssets?: { changed: string[]; kept: string[] };
+      };
+      expect(report.dshAssets?.changed).toContain(".dsh/DSH.md");
+    } finally {
+      write.mockRestore();
+    }
   });
 });

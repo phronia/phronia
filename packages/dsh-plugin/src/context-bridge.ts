@@ -16,8 +16,9 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import type { DshContextResponse } from "./messages.js";
 
-export type DshContextEvent = "session-start" | "user-prompt";
+export type DshContextEvent = "session-start" | "user-prompt" | "subagent-spawn";
 
 export interface DshContextRequest {
   schemaVersion: 1;
@@ -31,9 +32,13 @@ export interface DshContextRequest {
   input: Record<string, unknown>;
   hints: {
     sessionId: string;
+    parentSessionId?: string;
     cwd: string;
     prompt?: string;
-    allowSingleSessionFallback: false;
+    agentType?: string;
+    taskRef?: string | null;
+    toolName?: string;
+    allowSingleSessionFallback: boolean;
   };
 }
 
@@ -41,8 +46,13 @@ export interface ContextBridgeOptions {
   event: DshContextEvent;
   projectRoot: string;
   sessionId: string;
+  parentSessionId?: string | null;
   cwd: string;
   prompt?: string | null;
+  agentType?: string | null;
+  taskRef?: string | null;
+  toolName?: string | null;
+  allowSingleSessionFallback?: boolean;
   harnessVersion?: string | null;
   adapterId?: string | null;
   step?: number | null;
@@ -81,17 +91,7 @@ export interface ContextBridgeDeps {
 export type ContextBridgeResult =
   | {
       ok: true;
-      response: {
-        schemaVersion: 1;
-        blocks: { id?: string; text: string; priority?: number }[];
-        session?: {
-          key?: string | null;
-          task?: string | null;
-          taskStale?: boolean;
-        } | null;
-        degraded?: boolean;
-        diagnostics?: unknown[];
-      };
+      response: DshContextResponse;
     }
   | {
       ok: false;
@@ -176,10 +176,13 @@ export function scrubEnv(env: NodeJS.ProcessEnv): Record<string, string> {
 export function buildContextRequest(
   options: ContextBridgeOptions,
 ): DshContextRequest {
+  const allowSingleSessionFallback =
+    options.allowSingleSessionFallback ?? false;
   const native: Record<string, unknown> = {
     event: options.event,
   };
   if (typeof options.step === "number") native.step = options.step;
+  if (options.toolName) native.tool_name = options.toolName;
   return {
     schemaVersion: 1,
     event: options.event,
@@ -193,15 +196,30 @@ export function buildContextRequest(
     projectRoot: options.projectRoot,
     input: {
       session_id: options.sessionId,
+      ...(options.parentSessionId
+        ? { parent_session_id: options.parentSessionId }
+        : {}),
       cwd: options.cwd,
       ...(options.prompt ? { prompt: options.prompt } : {}),
+      ...(options.agentType ? { agent_type: options.agentType } : {}),
+      ...(options.taskRef ? { task_ref: options.taskRef } : {}),
+      // The CLI builds `ContextRequest` from flags + the raw payload; hints
+      // are not transported separately, so every hint the core reads is also
+      // present in the payload with its native field name.
+      allow_single_session_fallback: allowSingleSessionFallback,
       native,
     },
     hints: {
       sessionId: options.sessionId,
+      ...(options.parentSessionId
+        ? { parentSessionId: options.parentSessionId }
+        : {}),
       cwd: options.cwd,
       ...(options.prompt ? { prompt: options.prompt } : {}),
-      allowSingleSessionFallback: false,
+      ...(options.agentType ? { agentType: options.agentType } : {}),
+      ...(options.taskRef ? { taskRef: options.taskRef } : {}),
+      ...(options.toolName ? { toolName: options.toolName } : {}),
+      allowSingleSessionFallback,
     },
   };
 }

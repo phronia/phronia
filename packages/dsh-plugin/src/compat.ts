@@ -15,7 +15,20 @@ export const HOST_EVIDENCE_SCHEMA_VERSION = 1 as const;
 export const DSH_PLATFORM_ID = "dsh" as const;
 
 export const DSH_EVENT_AGENT_PRE_STEP = "agent/pre-step" as const;
+export const DSH_EVENT_TOOLS_PRE_EXECUTE = "tools/pre-execute" as const;
+export const DSH_EVENT_SUBAGENT_END = "subagent/end" as const;
 export const DSH_EVENT_SHELL_ENV = "shell/env" as const;
+export const DSH_EVENT_COMMANDS = "commands" as const;
+
+/**
+ * Native subagent tool name(s). This mirrors the `toolNames.subagent` entry in
+ * the core dsh adapter shard; the plugin never imports `@phronia/core` at
+ * runtime, so the list is declared here and can be overridden by plugin
+ * configuration when a host renames the tool.
+ */
+export const DSH_SUBAGENT_TOOL_NAMES: readonly string[] = ["subagent"];
+
+export type SubagentBackground = "supported" | "foreground-only" | "unknown";
 
 export interface DshAdapterShard {
   readonly adapterId: string;
@@ -47,16 +60,20 @@ export interface DshSemver {
   major: number;
   minor: number;
   patch: number;
+  /** Prerelease identifier without the leading hyphen, e.g. `alpha.2`. */
+  prerelease?: string;
 }
 
 export function parseDshVersion(version: string | null | undefined): DshSemver | null {
   if (typeof version !== "string") return null;
-  const match = /^\s*v?(\d+)\.(\d+)\.(\d+)/.exec(version);
+  const match = /^\s*v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/.exec(version);
   if (!match) return null;
+  const prerelease = match[4];
   return {
     major: Number(match[1]),
     minor: Number(match[2]),
     patch: Number(match[3]),
+    ...(prerelease ? { prerelease } : {}),
   };
 }
 
@@ -92,6 +109,31 @@ export function detectHarnessVersion(
   if (typeof override !== "string") return null;
   const trimmed = override.trim();
   return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * Whether the host exposes a native background sub-agent dispatch.
+ *
+ * - `0.1.x` and `0.2.0.x` ship `run_in_background` -> `supported`.
+ * - `0.2.1-alpha.2` removed it; later 0.2.x releases use a different
+ *   notification/yield path this plugin does not drive -> `foreground-only`.
+ * - Unknown versions fail closed to `unknown`; the workflow then dispatches
+ *   foreground.
+ *
+ * The removals are synced with `docs/research/dsh-host-surface.md`; no host
+ * binary is probed here because the plugin cannot run `dsh --version`.
+ */
+export function subagentBackgroundForVersion(
+  version: string | null | undefined,
+): SubagentBackground {
+  const parsed = parseDshVersion(version);
+  if (parsed?.major !== 0) return "unknown";
+  if (parsed.minor === 1) return "supported";
+  if (parsed.minor === 2) {
+    if (parsed.patch === 0) return "supported";
+    return "foreground-only";
+  }
+  return "unknown";
 }
 
 let cachedVersion: string | null = null;

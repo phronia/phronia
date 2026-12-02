@@ -1,22 +1,38 @@
 /**
  * `@phronia/dsh` — profile-scoped Cordis plugin for DeepSeek Harness.
  *
- * Phase 1 responsibilities:
+ * Phase 1:
  * - `agent/pre-step` session-start/user-prompt injection with digest dedupe
  * - `shellEnv.register` for `DSH_PHRONIA_CONTEXT_ID`
- * - runtime evidence handshake for `doctor`
  *
- * Sub-agent admission, `phronia_wait`, host commands, and child-side
- * injection are Phase 2 and are deliberately absent.
+ * Phase 2:
+ * - `tools/pre-execute` dispatch admission (`allow` / `deny` / `ask`)
+ * - child `agent/pre-step` context push at the subagent's first step
+ * - `phronia_wait` over `subagent/end`
+ * - `/phronia-status`, `/phronia-finish`, `/phronia-doctor`
+ * - runtime evidence and a concrete host-capability line
+ *
+ * The plugin stays loadable when any optional service is absent: each surface
+ * is registered only when the host exposes it, the absence is diagnosed once,
+ * and evidence records the capability as false.
  */
 
 import {
   adapterIdForHarnessVersion,
   detectHarnessVersion,
   DSH_EVENT_AGENT_PRE_STEP,
+  DSH_EVENT_COMMANDS,
   DSH_EVENT_SHELL_ENV,
+  DSH_EVENT_SUBAGENT_END,
+  DSH_EVENT_TOOLS_PRE_EXECUTE,
   PLUGIN_ID,
+  subagentBackgroundForVersion,
 } from "./compat.js";
+import {
+  diagnoseMissingCommands,
+  registerCommands,
+  type DshCommandsService,
+} from "./commands.js";
 import {
   resolveConfig,
   type DshPluginConfig,
@@ -28,6 +44,21 @@ import {
   type ContextBridgeResult,
 } from "./context-bridge.js";
 import {
+  diagnoseOnce,
+  diagnostic,
+  type DshPluginLogger,
+} from "./diagnostics.js";
+import {
+  buildHandshake,
+  writeHandshakeFromMeta,
+  type DshHandshakeCapabilities,
+  type DshHandshakeMeta,
+} from "./handshake.js";
+import {
+  DispatchInjections,
+  withHostCapabilityLine,
+} from "./injection.js";
+import {
   applyPhroniaMessage,
   latestUserText,
   promptHasSkipKeyword,
@@ -36,20 +67,32 @@ import {
   type DshStepPayload,
 } from "./messages.js";
 import {
+  cwdFromPayload,
+  isSubagentPayload,
+  numberValue,
+  sessionIdFromPayload,
+  signalFromPayload,
+  stringValue,
+  asRecord,
+  isRecord,
+} from "./payload.js";
+import {
   registerSessionEnv,
   type DisposableLike,
   type DshShellEnvHost,
 } from "./session-env.js";
 import {
-  writePluginHandshake,
-  type DshHandshakeCapabilities,
-} from "./handshake.js";
+  createDispatchHandler,
+  injectChildFallback,
+  type DshPreToolHandler,
+} from "./subagent.js";
+import type { DshEventHandler, DshToolsService } from "./tools.js";
+import {
+  createWaitTool,
+  type DshSubagentService,
+} from "./wait.js";
 
-export interface DshPluginLogger {
-  warn?: (message: string) => void;
-  info?: (message: string) => void;
-  debug?: (message: string) => void;
-}
+export type { DshPluginLogger } from "./diagnostics.js";
 
 export interface DshSessionProjectionService {
   /** Whether a prior projection/message is still visible to the model. */
@@ -58,14 +101,14 @@ export interface DshSessionProjectionService {
   get?: (sessionId: string) => unknown;
 }
 
-export type DshPreStepHandler = (
-  payload: unknown,
-  next?: () => unknown,
-) => unknown;
+export type DshPreStepHandler = DshEventHandler;
 
 export interface DshPluginContext {
-  on?: (event: string, handler: DshPreStepHandler) => DisposableLike;
+  on?: (event: string, handler: DshEventHandler) => DisposableLike;
   shellEnv?: DshShellEnvHost;
+  tools?: DshToolsService;
+  commands?: DshCommandsService;
+  subagents?: DshSubagentService;
   sessionProjections?: DshSessionProjectionService;
   logger?: DshPluginLogger;
   onDispose?: (callback: () => void) => void;
@@ -74,6 +117,8 @@ export interface DshPluginContext {
 export interface InjectionDeps {
   runContext?: typeof runContextBridge;
   env?: NodeJS.ProcessEnv;
+  registry?: DispatchInjections;
+  writeEvidence?: (projectRoot: string, meta: DshHandshakeMeta) => void;
 }
 
 interface SessionState {
@@ -82,13 +127,6 @@ interface SessionState {
   injectedOnce: boolean;
   lastTurnKey: string | null;
   diagnostics: Set<string>;
-}
-
-interface HandshakeMeta {
-  harnessVersion: string | null;
-  adapterId: string | null;
-  events: string[];
-  capabilities: DshHandshakeCapabilities;
 }
 
 export const name = PLUGIN_ID;
@@ -107,44 +145,140 @@ export function apply(
   const harnessVersion = detectHarnessVersion(resolved.harnessVersion);
   const hasPreStep = typeof ctx.on === "function";
   const hasShellEnv = typeof ctx.shellEnv?.register === "function";
-  const events: string[] = [
-    ...(hasPreStep ? [DSH_EVENT_AGENT_PRE_STEP] : []),
-    ...(hasShellEnv ? [DSH_EVENT_SHELL_ENV] : []),
-  ];
+  const hasTools = hasPreStep && typeof ctx.tools?.register === "function";
+  const hasCommands = typeof ctx.commands?.register === "function";
+
+  const events: string[] = [];
   const capabilities: DshHandshakeCapabilities = {
-    sessionStart: hasPreStep,
-    workflowState: hasPreStep,
+    sessionStart: false,
+    workflowState: false,
     subagentContext: false,
     dispatchAdmission: "inject",
     shellIdentity: hasShellEnv,
     wait: false,
     commands: false,
-    subagentBackground: "unknown",
+    subagentBackground: subagentBackgroundForVersion(harnessVersion),
   };
-  const handshake: HandshakeMeta = {
+  const handshake: DshHandshakeMeta = {
     harnessVersion,
     adapterId: adapterIdForHarnessVersion(harnessVersion),
     events,
     capabilities,
   };
 
+  const registry = new DispatchInjections();
+  const seen = new Set<string>();
   const disposers: (() => void)[] = [];
-  if (hasPreStep) {
-    trackDisposable(
-      ctx.on?.(DSH_EVENT_AGENT_PRE_STEP, createPreStepHandler(ctx, resolved, handshake)),
-      disposers,
-    );
-  } else {
-    diagnostic(ctx, "agent/pre-step is unavailable; context injection disabled");
-  }
+  const writeEvidence = (projectRoot: string): void => {
+    const written = writeHandshakeFromMeta(projectRoot, handshake);
+    if (written.error) {
+      diagnoseOnce(
+        seen,
+        ctx,
+        "handshake-write-failed",
+        `could not write plugin evidence: ${written.error}`,
+      );
+    }
+  };
 
   if (hasShellEnv) {
-    trackDisposable(registerSessionEnv(ctx), disposers);
+    try {
+      trackDisposable(registerSessionEnv(ctx), disposers);
+      events.push(DSH_EVENT_SHELL_ENV);
+    } catch (error) {
+      capabilities.shellIdentity = false;
+      diagnostic(
+        ctx,
+        `shellEnv registration failed: ${errorMessage(error)}; DSH_PHRONIA_CONTEXT_ID is not contributed`,
+      );
+    }
   } else {
     diagnostic(
       ctx,
       "shellEnv is unavailable; DSH_PHRONIA_CONTEXT_ID is not contributed",
     );
+  }
+
+  if (hasTools) {
+    try {
+      const handler = createDispatchHandler(ctx, resolved, handshake, {
+        registry,
+        writeEvidence: (root, meta) => writeHandshakeFromMeta(root, meta),
+      });
+      trackDisposable(ctx.on?.(DSH_EVENT_TOOLS_PRE_EXECUTE, handler), disposers);
+      events.push(DSH_EVENT_TOOLS_PRE_EXECUTE);
+      capabilities.subagentContext = true;
+      // The admission proof lives in `test/subagent.test.ts`: a fake host that
+      // creates a child only on `accept` creates none for a policy `deny`.
+      // Evidence may claim `block` only while that proof holds.
+      capabilities.dispatchAdmission = resolved.dispatchAdmission;
+    } catch (error) {
+      diagnostic(
+        ctx,
+        `tools/pre-execute registration failed: ${errorMessage(error)}; sub-agent context stays pull-based`,
+      );
+    }
+  } else {
+    diagnostic(
+      ctx,
+      "tools service is unavailable; dispatch admission is not enforced and phronia_wait is not registered",
+    );
+  }
+
+  if (hasTools) {
+    try {
+      const wait = createWaitTool(ctx, resolved);
+      trackDisposable(ctx.tools?.register?.(wait.definition), disposers);
+      disposers.push(wait.disposeAll);
+      events.push(DSH_EVENT_SUBAGENT_END);
+      capabilities.wait = true;
+    } catch (error) {
+      diagnostic(
+        ctx,
+        `phronia_wait registration failed: ${errorMessage(error)}; dispatch foreground instead`,
+      );
+    }
+  }
+
+  if (hasCommands) {
+    try {
+      const dispose = registerCommands(ctx, resolved);
+      if (dispose) disposers.push(dispose);
+      events.push(DSH_EVENT_COMMANDS);
+      capabilities.commands = true;
+    } catch (error) {
+      diagnostic(
+        ctx,
+        `command registration failed: ${errorMessage(error)}; /phronia-* commands are unavailable`,
+      );
+    }
+  } else {
+    diagnoseMissingCommands(ctx);
+  }
+
+  if (hasPreStep) {
+    try {
+      trackDisposable(
+        ctx.on?.(
+          DSH_EVENT_AGENT_PRE_STEP,
+          createPreStepHandler(ctx, resolved, handshake, {
+            registry,
+            writeEvidence: (root) => writeEvidence(root),
+          }),
+        ),
+        disposers,
+      );
+      events.push(DSH_EVENT_AGENT_PRE_STEP);
+      capabilities.sessionStart = true;
+      capabilities.workflowState = true;
+    } catch (error) {
+      diagnostic(
+        ctx,
+        `agent/pre-step registration failed: ${errorMessage(error)}; context injection disabled`,
+      );
+    }
+  } else {
+    diagnostic(ctx, "agent/pre-step is unavailable; context injection disabled");
   }
 
   if (disposers.length > 0 && typeof ctx.onDispose === "function") {
@@ -157,12 +291,22 @@ export function apply(
 export function createPreStepHandler(
   ctx: DshPluginContext,
   config: ResolvedDshPluginConfig,
-  handshake: HandshakeMeta,
+  handshake: DshHandshakeMeta,
   deps: InjectionDeps = {},
 ): DshPreStepHandler {
   const sessions = new Map<string, SessionState>();
   const runBridge = deps.runContext ?? runContextBridge;
   const env = deps.env ?? process.env;
+  const registry = deps.registry ?? new DispatchInjections();
+  const writeEvidence = (root: string): void => {
+    if (deps.writeEvidence) {
+      deps.writeEvidence(root, handshake);
+      return;
+    }
+    writeHandshakeFromMeta(root, handshake);
+  };
+  const childSeen = new Set<string>();
+  const childInjected = new Set<string>();
 
   return async function preStep(
     rawPayload: unknown,
@@ -176,8 +320,16 @@ export function createPreStepHandler(
       diagnostic(ctx, "agent/pre-step payload has no session id; skipping");
       return next?.();
     }
+
     if (isSubagentPayload(payload)) {
-      // Phase 1 never injects child context; child roles use pull-based skills.
+      await injectChildFallback(payload, ctx, config, handshake, {
+        runContext: runBridge,
+        env,
+        registry,
+        writeEvidence: (root) => writeEvidence(root),
+        seen: childSeen,
+        injected: childInjected,
+      });
       return next?.();
     }
 
@@ -222,35 +374,26 @@ export function createPreStepHandler(
     );
 
     if (!result.ok) {
-      diagnoseOnce(
-        ctx,
-        state,
-        result.code,
-        `${result.diagnostic} (session ${sessionId})`,
-      );
+      // Aborted context is not a defect; do not spam the host log.
+      if (result.code !== "aborted") {
+        diagnoseOnceFor(
+          ctx,
+          state,
+          result.code,
+          `${result.diagnostic} (session ${sessionId})`,
+        );
+      }
       state.lastTurnKey = turnKey;
       return next?.();
     }
 
-    // Evidence is written on the first successful context call and whenever
-    // the capability facts change; the writer compares before replacing.
-    const written = writePluginHandshake({
-      projectRoot: root,
-      harnessVersion: handshake.harnessVersion,
-      adapterId: handshake.adapterId,
-      events: handshake.events,
-      capabilities: handshake.capabilities,
-    });
-    if (written.error) {
-      diagnoseOnce(
-        ctx,
-        state,
-        "handshake-write-failed",
-        `could not write plugin evidence: ${written.error}`,
-      );
-    }
+    writeEvidence(root);
 
-    const rendered = renderContextResponse(result.response, config.maxBytes);
+    const response = withHostCapabilityLine(
+      result.response,
+      handshake.capabilities,
+    );
+    const rendered = renderContextResponse(response, config.maxBytes);
     if (!compacted && state.lastDigest === rendered.digest) {
       state.lastTurnKey = turnKey;
       return next?.();
@@ -315,84 +458,13 @@ function projectionContains(
   return false;
 }
 
-function isSubagentPayload(payload: Record<string, unknown>): boolean {
-  const agent = asRecord(payload.agent);
-  const session = asRecord(agent?.session);
-  const header = asRecord(session?.header);
-  const kind = stringValue(agent?.type) ?? stringValue(agent?.kind);
-  const parentSessionId =
-    stringValue(agent?.parentSessionId) ??
-    stringValue(session?.parentSessionId) ??
-    stringValue(header?.parentSessionId) ??
-    stringValue(payload.parentSessionId);
-  const parent = stringValue(agent?.parent) ?? asRecord(payload.parent);
-  return kind === "subagent" || kind === "child" || parentSessionId !== null || parent !== null;
-}
-
-function sessionIdFromPayload(
-  payload: Record<string, unknown>,
-): string | null {
-  const agent = asRecord(payload.agent);
-  const session = asRecord(agent?.session);
-  const header = asRecord(session?.header);
-  return (
-    stringValue(header?.id) ??
-    stringValue(session?.id) ??
-    stringValue(agent?.sessionId) ??
-    stringValue(payload.session_id) ??
-    stringValue(payload.sessionId) ??
-    stringValue(payload.sessionID)
-  );
-}
-
-function cwdFromPayload(payload: Record<string, unknown>): string {
-  const agent = asRecord(payload.agent);
-  const session = asRecord(agent?.session);
-  const header = asRecord(session?.header);
-  return (
-    stringValue(payload.cwd) ??
-    stringValue(agent?.cwd) ??
-    stringValue(session?.cwd) ??
-    stringValue(header?.cwd) ??
-    process.cwd()
-  );
-}
-
-function signalFromPayload(
-  payload: Record<string, unknown>,
-): AbortSignal | undefined {
-  const signal = payload.signal;
-  return isAbortSignal(signal) ? signal : undefined;
-}
-
-function isAbortSignal(value: unknown): value is AbortSignal {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    typeof (value as { aborted?: unknown }).aborted === "boolean" &&
-    typeof (value as { addEventListener?: unknown }).addEventListener ===
-      "function"
-  );
-}
-
-function diagnoseOnce(
+function diagnoseOnceFor(
   ctx: DshPluginContext,
   state: SessionState,
   key: string,
   message: string,
 ): void {
-  if (state.diagnostics.has(key)) return;
-  state.diagnostics.add(key);
-  diagnostic(ctx, message);
-}
-
-function diagnostic(ctx: DshPluginContext, message: string): void {
-  const text = `[phronia-dsh] ${message}`;
-  if (typeof ctx.logger?.warn === "function") {
-    ctx.logger.warn(text);
-    return;
-  }
-  process.stderr.write(`${text}\n`);
+  diagnoseOnce(state.diagnostics, ctx, key, message);
 }
 
 function trackDisposable(
@@ -408,27 +480,15 @@ function trackDisposable(
   }
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return asRecord(value) !== null;
-}
-
-function stringValue(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
-
-function numberValue(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-export type { ContextBridgeResult, DshInbox, DshPluginConfig };
+export type { ContextBridgeResult, DshInbox, DshPluginConfig, DshPreToolHandler };
 
 const plugin = { name, inject, apply };
 export default plugin;
+
+// Keep the handshake builder reachable for tests that assert the evidence
+// shape without writing a file.
+export { buildHandshake };

@@ -94,7 +94,12 @@ Core reads it through `readHostEvidence(root, platform)` and
   `workflowState`;
 - `shell/env` -> `config("DSH_PHRONIA_CONTEXT_ID")` for `shellIdentity`;
 - `tools/pre-execute` -> `plugin` for `subagentContext`, with `hookPolicy`
-  `block` only for a verified `dispatchAdmission: "block"` (Phase 2).
+  `block` only for a verified `dispatchAdmission: "block"` (the plugin records
+  it only after the fake-host admission proof test; `ask` is recorded when the
+  profile requires approval and is treated as `inject` by core);
+- `subagent/end` + `commands` -> evidence-only capabilities (`wait`,
+  `commands`, `subagentBackground`) that `doctor` and the workflow consume;
+  they do not add a core behavior binding beyond `subagentContext`.
 
 `featureStatus` accepts the same evidence and reports
 `requires @phronia/dsh <event>` plus the explicit install command when the

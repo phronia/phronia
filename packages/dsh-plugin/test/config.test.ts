@@ -14,6 +14,8 @@ describe("dsh plugin config", () => {
       maxBytes: DEFAULT_MAX_BYTES,
       skipKeyword: null,
       timeoutMs: DEFAULT_TIMEOUT_MS,
+      subagentToolNames: ["subagent"],
+      dispatchAdmission: "block",
       harnessVersion: null,
     });
   });
@@ -27,6 +29,8 @@ describe("dsh plugin config", () => {
         maxBytes: 1024,
         skipKeyword: " no-phronia ",
         timeoutMs: 2500,
+        subagentToolNames: [" Task "],
+        dispatchAdmission: "ask",
         harnessVersion: "0.2.2",
       }),
     ).toEqual({
@@ -36,6 +40,8 @@ describe("dsh plugin config", () => {
       maxBytes: 1024,
       skipKeyword: "no-phronia",
       timeoutMs: 2500,
+      subagentToolNames: ["task"],
+      dispatchAdmission: "ask",
       harnessVersion: "0.2.2",
     });
   });

@@ -244,7 +244,7 @@ Parallel candidates: declare `meta.parallel.touches` / `depends_on`, then run `p
      therefore must cover every required step from implementation through
      commit, including Phase 3.3 spec update and Phase 3.4 commit. -->
 
-Sub-agent dispatch protocol applies to all platforms and all sub-agents, including native Codex `SubagentStart` context injection with child-side pull fallback, class-2 Gemini/Qoder/Copilot/Reasonix/Trae/Grok/Kimi Code, hook-backed ZCode/Snow, native dsh `phronia-agent-*` role skills, and `phronia-research`: every dispatch prompt starts with `Active task: <task path from task.py current>` before role-specific instructions. On Grok Build, use `spawn_subagent` with `subagent_type` set to the Trellis agent name (e.g. `phronia-implement`). On Kimi Code, dispatch the built-in `coder` / `explore` sub-agent with the matching `.kimi-code/skills/phronia-<role>/SKILL.md` instructions. On DeepSeek Harness (dsh), dispatch the child-only `phronia-agent-<role>` skill and tell the child to load exactly that one role skill; Phase 0 dispatches foreground only, with no polling or sleep.
+Sub-agent dispatch protocol applies to all platforms and all sub-agents, including native Codex `SubagentStart` context injection with child-side pull fallback, class-2 Gemini/Qoder/Copilot/Reasonix/Trae/Grok/Kimi Code, hook-backed ZCode/Snow, native dsh `phronia-agent-*` role skills, and `phronia-research`: every dispatch prompt starts with `Active task: <task path from task.py current>` before role-specific instructions. On Grok Build, use `spawn_subagent` with `subagent_type` set to the Trellis agent name (e.g. `phronia-implement`). On Kimi Code, dispatch the built-in `coder` / `explore` sub-agent with the matching `.kimi-code/skills/phronia-<role>/SKILL.md` instructions. On DeepSeek Harness (dsh), dispatch the child-only `phronia-agent-<role>` skill and tell the child to load exactly that one role skill. Read the injected `Phronia dsh host:` line: use background dispatch + `phronia_wait` once per dependent child only when it reports `phronia_wait=yes; subagent_background=supported`; otherwise dispatch foreground. Never poll, sleep, use `job_output`, or leave a background child without a wait path.
 
 [workflow-state:in_progress]
 Tools: `phronia-implement` / `phronia-research` are sub-agent types only (Task/Agent tool, NOT Skill; there is no skill by these names). `phronia-update-spec` is a skill. `phronia-check` exists as both; prefer the Agent form when verifying after code changes.
@@ -418,6 +418,7 @@ Spawn the research sub-agent:
 - **Role skill**: `phronia-agent-research` (the child loads exactly this one role skill)
 - **Task description**: Research <specific question>
 - **Dispatch prompt**: first line `Active task: <task path>`; state the child is already `phronia-agent-research` and must not spawn another role
+- **Dispatch mode from the host line**: use background + `phronia_wait` only when `Phronia dsh host:` reports `phronia_wait=yes; subagent_background=supported`; otherwise dispatch foreground
 - **Key requirement**: Research output MUST be persisted to `{TASK_DIR}/research/`
 
 If native dispatch is unavailable, do the research in the main session and persist findings to `{TASK_DIR}/research/`.
@@ -672,7 +673,7 @@ Dispatch the implement role as a native sub-agent:
 - **Task description**: Implement the reviewed task artifacts, consulting materials under `{TASK_DIR}/research/`; finish by running project lint and type-check
 - **Dispatch prompt**: MUST start with `Active task: <task path>`, then state the child is already `phronia-agent-implement` and must implement directly, not spawn `phronia-agent-implement` / `phronia-agent-check`
 - **Context**: the role skill's pull-based prelude reads `implement.jsonl`, `prd.md`, `design.md` if present, and `implement.md` if present
-- **Foreground only in Phase 0**: dispatch foreground; do not poll, sleep, use `job_output`, or leave a background child without an event-driven wait path
+- **Dispatch mode from the host line**: use background dispatch + `phronia_wait` once per dependent child only when the injected `Phronia dsh host:` line reports `phronia_wait=yes; subagent_background=supported`; otherwise dispatch foreground. Never poll, sleep, use `job_output`, or leave a background child without a wait path
 
 If native dispatch is unavailable, implement inline in the main session.
 
@@ -714,7 +715,7 @@ Dispatch the check role as a native sub-agent:
 - **Task description**: Review all code changes against specs and task artifacts; fix any findings directly; ensure lint and type-check pass
 - **Dispatch prompt**: MUST start with `Active task: <task path>`, then state the child is already `phronia-agent-check` and must review/fix directly, not spawn `phronia-agent-check` / `phronia-agent-implement`
 - **Context**: the role skill's pull-based prelude reads `check.jsonl`, `prd.md`, `design.md` if present, and `implement.md` if present
-- **Foreground only in Phase 0**: dispatch foreground; do not poll, sleep, use `job_output`, or leave a background child without an event-driven wait path
+- **Dispatch mode from the host line**: use background dispatch + `phronia_wait` once per dependent child only when the injected `Phronia dsh host:` line reports `phronia_wait=yes; subagent_background=supported`; otherwise dispatch foreground. Never poll, sleep, use `job_output`, or leave a background child without a wait path
 
 If native dispatch is unavailable, check inline in the main session.
 

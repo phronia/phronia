@@ -25,6 +25,17 @@ export interface DshPluginConfig {
   /** CLI timeout in milliseconds. Default: 15000. */
   timeoutMs?: number;
   /**
+   * Native subagent tool names. Default: `["subagent"]` (mirrors the core dsh
+   * adapter shard). Override only when a host profile renames the tool.
+   */
+  subagentToolNames?: string[];
+  /**
+   * Admission mapping for a policy deny. `block` (default) returns a hard
+   * deny; `ask` requests approval instead. A host that cannot deny must use
+   * `ask`, and evidence records whichever value is selected.
+   */
+  dispatchAdmission?: "block" | "ask";
+  /**
    * Explicit harness version for the plugin evidence.
    *
    * dsh exposes no verified version environment variable; leave this unset to
@@ -41,6 +52,8 @@ export interface ResolvedDshPluginConfig {
   maxBytes: number;
   skipKeyword: string | null;
   timeoutMs: number;
+  subagentToolNames: readonly string[];
+  dispatchAdmission: "block" | "ask";
   harnessVersion: string | null;
 }
 
@@ -61,6 +74,14 @@ export function resolveConfig(
     maxBytes: positiveInteger(config?.maxBytes, DEFAULT_MAX_BYTES),
     skipKeyword: nonEmpty(config?.skipKeyword),
     timeoutMs: positiveInteger(config?.timeoutMs, DEFAULT_TIMEOUT_MS),
+    subagentToolNames:
+      config?.subagentToolNames && config.subagentToolNames.length > 0
+        ? config.subagentToolNames
+            .map((name) => name.trim().toLowerCase())
+            .filter((name) => name.length > 0)
+        : ["subagent"],
+    dispatchAdmission:
+      config?.dispatchAdmission === "ask" ? "ask" : "block",
     harnessVersion: nonEmpty(config?.harnessVersion),
   };
 }

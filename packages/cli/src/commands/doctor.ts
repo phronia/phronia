@@ -42,9 +42,12 @@ import {
 import { resolveWorktreeRoot } from "@phronia/core/task";
 import { createGitPort } from "../adapters/git.js";
 import { getConfiguredPlatforms } from "../configurators/index.js";
+import { collectDshTemplates } from "../configurators/dsh.js";
 import { ensureZcodePlugin } from "../configurators/zcode-plugin.js";
 import { listWorktreesWithRoot } from "../services/workspace.js";
+import { writeFileAtomic } from "../utils/atomic-write.js";
 import { ensureWorktreeIgnored } from "../utils/ensure-gitignore.js";
+import { computeHash, loadHashes, updateHashes } from "../utils/template-hash.js";
 import {
   readSpecStates,
   summarizeSpecStates,
@@ -134,6 +137,14 @@ export interface DoctorReport {
     changed: boolean;
     pluginDir: string;
     warnings: string[];
+  };
+  /**
+   * Present when doctor repaired project `@phronia/dsh` template drift.
+   * Profile writes are never performed here.
+   */
+  dshAssets?: {
+    changed: string[];
+    kept: string[];
   };
 }
 
@@ -542,6 +553,19 @@ export function runDoctorCommand(options: DoctorOptions): number {
   if (zcodePlugin) {
     report.zcodePlugin = zcodePlugin;
   }
+  if (
+    options.fix !== false &&
+    options.platform === "dsh" &&
+    fs.existsSync(path.join(projectRoot, ".phronia"))
+  ) {
+    try {
+      report.dshAssets = repairDshProjectTemplates(projectRoot);
+    } catch (error) {
+      process.stderr.write(
+        `dsh project assets: ${error instanceof Error ? error.message : String(error)}\n`,
+      );
+    }
+  }
   if (options.refreshManifest) {
     refreshManifest(report);
   }
@@ -642,6 +666,17 @@ export function runDoctorCommand(options: DoctorOptions): number {
     );
     for (const warning of report.zcodePlugin.warnings) {
       lines.push(`  warning: ${warning}`);
+    }
+  }
+  if (report.dshAssets) {
+    lines.push(
+      `dsh project assets: ${report.dshAssets.changed.length} repaired, ${report.dshAssets.kept.length} kept (user-modified)`,
+    );
+    for (const file of report.dshAssets.changed) {
+      lines.push(`  repaired ${file}`);
+    }
+    for (const file of report.dshAssets.kept) {
+      lines.push(`  kept modified ${file}`);
     }
   }
   if (report.platforms.length === 0) {
@@ -812,6 +847,46 @@ function adapterReport(
  * return `null` (reported as absent); a readable record with a different
  * adapter or context schema is reported as schema drift.
  */
+/**
+ * Repair project-local `@phronia/dsh` template drift.
+ *
+ * Only files whose on-disk bytes still match the tracked template hash are
+ * rewritten; a user-modified file is kept and reported. Nothing here touches a
+ * dsh profile, so `doctor --fix` stays inside the project.
+ */
+export function repairDshProjectTemplates(projectRoot: string): {
+  changed: string[];
+  kept: string[];
+} {
+  const desired = collectDshTemplates();
+  const hashes = loadHashes(projectRoot);
+  const changed: string[] = [];
+  const kept: string[] = [];
+  const written = new Map<string, string>();
+  for (const [relative, content] of desired) {
+    const absolute = path.join(projectRoot, relative);
+    if (!fs.existsSync(absolute)) {
+      fs.mkdirSync(path.dirname(absolute), { recursive: true });
+      writeFileAtomic(absolute, content);
+      changed.push(relative);
+      written.set(relative, content);
+      continue;
+    }
+    const current = fs.readFileSync(absolute, "utf8");
+    if (current === content) continue;
+    const tracked = hashes[relative];
+    if (tracked && tracked === computeHash(current)) {
+      writeFileAtomic(absolute, content);
+      changed.push(relative);
+      written.set(relative, content);
+    } else {
+      kept.push(relative);
+    }
+  }
+  if (written.size > 0) updateHashes(projectRoot, written);
+  return { changed, kept };
+}
+
 function pluginReport(
   evidence: RuntimeHostEvidence | null,
   selectedAdapterId: string | null,

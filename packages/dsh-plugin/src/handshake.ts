@@ -33,6 +33,13 @@ export interface DshHandshakeCapabilities {
   subagentBackground: "supported" | "foreground-only" | "unknown";
 }
 
+export interface DshHandshakeMeta {
+  harnessVersion: string | null;
+  adapterId: string | null;
+  events: string[];
+  capabilities: DshHandshakeCapabilities;
+}
+
 export interface DshHandshakeInput {
   projectRoot: string;
   harnessVersion: string | null;
@@ -121,6 +128,20 @@ export function writePluginHandshake(
       error: error instanceof Error ? error.message : String(error),
     };
   }
+}
+
+/** Write evidence from the plugin's current capability record. */
+export function writeHandshakeFromMeta(
+  projectRoot: string,
+  meta: DshHandshakeMeta,
+): DshHandshakeWriteResult {
+  return writePluginHandshake({
+    projectRoot,
+    harnessVersion: meta.harnessVersion,
+    adapterId: meta.adapterId,
+    events: meta.events,
+    capabilities: meta.capabilities,
+  });
 }
 
 export function buildHandshake(

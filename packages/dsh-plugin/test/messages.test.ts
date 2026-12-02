@@ -43,6 +43,23 @@ describe("context rendering", () => {
     );
   });
 
+  it("renders and digests a downgraded prompt mutation", () => {
+    const plan: DshContextResponse = {
+      schemaVersion: 1,
+      blocks: [],
+      mutations: [{ op: "set-prompt", value: "wrapped prompt" }],
+      session: { key: "dsh_s", task: ".phronia/tasks/one" },
+    };
+    const rendered = renderContextResponse(plan, 1024);
+    expect(rendered.rendered).toContain("wrapped prompt");
+    expect(digestContextResponse(plan)).not.toBe(
+      digestContextResponse({
+        ...plan,
+        mutations: [{ op: "set-prompt", value: "different" }],
+      }),
+    );
+  });
+
   it("truncates to the byte budget and marks it", () => {
     const rendered = renderContextResponse(response("x".repeat(200)), 64);
     expect(Buffer.byteLength(rendered.text, "utf8")).toBeLessThanOrEqual(64);

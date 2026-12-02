@@ -13,6 +13,10 @@ import {
   type DshPreStepHandler,
 } from "../src/index.js";
 import type { DshShellEnvSpec } from "../src/session-env.js";
+import type { DshCommandDefinition } from "../src/commands.js";
+import { DispatchInjections } from "../src/injection.js";
+import { createDispatchHandler } from "../src/subagent.js";
+import type { DshToolDefinition } from "../src/tools.js";
 
 const capabilities: DshHandshakeCapabilities = {
   sessionStart: true,
@@ -114,7 +118,12 @@ describe("dsh plugin lifecycle", () => {
   it("degrades without pre-step or shellEnv instead of failing load", () => {
     const logger = { warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
     expect(() => apply({ logger })).not.toThrow();
-    expect(logger.warn).toHaveBeenCalledTimes(2);
+    const messages = logger.warn.mock.calls.map((call) => String(call[0]));
+    expect(messages).toHaveLength(4);
+    expect(messages.some((line) => line.includes("agent/pre-step is unavailable"))).toBe(true);
+    expect(messages.some((line) => line.includes("shellEnv is unavailable"))).toBe(true);
+    expect(messages.some((line) => line.includes("tools service is unavailable"))).toBe(true);
+    expect(messages.some((line) => line.includes("commands are unavailable"))).toBe(true);
   });
 
   it("does nothing when disabled", () => {
@@ -291,5 +300,195 @@ describe("dsh plugin lifecycle", () => {
     expect(await handler({ ...base, step: 2 }, next)).toBe("next");
     expect(fake.logger.warn).toHaveBeenCalledTimes(1);
     expect(fake.logger.warn.mock.calls[0][0]).toContain("bad output");
+  });
+
+  it("registers every optional surface the host exposes", () => {
+    const fake = fakeContext();
+    const tools: DshToolDefinition[] = [];
+    const commands: DshCommandDefinition[] = [];
+    const toolDispose = vi.fn();
+    apply({
+      ...fake.ctx,
+      tools: {
+        register(definition) {
+          tools.push(definition);
+          return toolDispose;
+        },
+      },
+      commands: {
+        register(definition) {
+          commands.push(definition);
+          return vi.fn();
+        },
+      },
+      subagents: {},
+    });
+    expect([...fake.handlers.keys()].sort()).toEqual([
+      "agent/pre-step",
+      "tools/pre-execute",
+    ]);
+    expect(tools.map((tool) => tool.name)).toEqual(["phronia_wait"]);
+    expect(commands).toHaveLength(3);
+    expect(fake.disposeCallbacks).toHaveLength(1);
+    fake.disposeCallbacks[0]();
+    expect(toolDispose).toHaveBeenCalledTimes(1);
+  });
+
+  it("adds the concrete host capability line to injected context", async () => {
+    const fake = fakeContext();
+    const runContext = vi.fn(async () => bridgeResponse("breadcrumb"));
+    const handler = createPreStepHandler(
+      fake.ctx,
+      resolveConfig({ harnessVersion: "0.2.2" }),
+      {
+        ...handshake,
+        capabilities: {
+          ...capabilities,
+          wait: true,
+          commands: true,
+          subagentBackground: "foreground-only",
+        },
+      },
+      {
+        runContext: runContext as unknown as typeof import("../src/context-bridge.js").runContextBridge,
+        env: {},
+      },
+    );
+    const payload = {
+      agent: { session: { header: { id: "s1" } } },
+      cwd: root,
+      messages: [] as unknown[],
+      step: 1,
+    };
+    await handler(payload, () => "next");
+    const rendered = JSON.stringify(payload.messages[0]);
+    expect(rendered).toContain("Phronia dsh host:");
+    expect(rendered).toContain("phronia_wait=yes");
+    expect(rendered).toContain("subagent_background=foreground-only");
+  });
+
+  it("does not duplicate a dispatch injection in the child fallback", async () => {
+    const fake = fakeContext();
+    const registry = new DispatchInjections();
+    const runContext = vi.fn(async (options: ContextBridgeOptions) => {
+      if (options.event === "subagent-spawn") return bridgeResponse("context");
+      return bridgeResponse("breadcrumb");
+    });
+    const dispatch = createDispatchHandler(
+      fake.ctx,
+      resolveConfig(undefined),
+      handshake,
+      {
+        runContext: runContext as unknown as typeof import("../src/context-bridge.js").runContextBridge,
+        env: {},
+        registry,
+      },
+    );
+    const accepted = await dispatch(
+      {
+        tool: "subagent",
+        args: {
+          prompt:
+            "Active task: .phronia/tasks/x\nYou are phronia-agent-implement.",
+        },
+        agent: { session: { header: { id: "parent" } } },
+        cwd: root,
+      },
+      () => "next",
+    );
+    expect(accepted).toEqual({ kind: "allow" });
+
+    const child = {
+      agent: {
+        type: "subagent",
+        parentSessionId: "parent",
+        session: { header: { id: "child" } },
+      },
+      cwd: root,
+      messages: [
+        {
+          role: "user",
+          content:
+            "Active task: .phronia/tasks/x\nYou are phronia-agent-implement.",
+        },
+      ],
+      step: 1,
+    };
+    const handler = createPreStepHandler(
+      fake.ctx,
+      resolveConfig(undefined),
+      handshake,
+      {
+        runContext: runContext as unknown as typeof import("../src/context-bridge.js").runContextBridge,
+        env: {},
+        registry,
+      },
+    );
+    await handler(child, () => "next");
+    // The dispatch evaluated the plan once; the child reused the cached plan.
+    expect(runContext).toHaveBeenCalledTimes(1);
+    expect(child.messages).toHaveLength(2);
+    expect(JSON.stringify(child.messages[0])).toContain("context");
+
+    await handler(child, () => "next");
+    expect(runContext).toHaveBeenCalledTimes(1);
+    expect(child.messages).toHaveLength(2);
+  });
+
+  it("writes evidence for every registered surface", async () => {
+    const cli = path.join(root, "fake-phronia");
+    fs.writeFileSync(
+      cli,
+      `#!/bin/sh
+cat >/dev/null
+printf '%s\\n' '{"schemaVersion":1,"blocks":[{"id":"b","text":"breadcrumb","priority":0}],"mutations":[],"session":{"key":"dsh_s1","task":null,"taskStale":false}}'
+`,
+      { mode: 0o755 },
+    );
+    const fake = fakeContext();
+    apply(
+      {
+        ...fake.ctx,
+        tools: { register: () => vi.fn() },
+        commands: { register: () => vi.fn() },
+        subagents: {},
+      },
+      { cliPath: cli, harnessVersion: "0.2.0" },
+    );
+    const handler = fake.handlers.get("agent/pre-step");
+    await handler?.(
+      {
+        agent: { session: { header: { id: "s1" } } },
+        cwd: root,
+        messages: [],
+        step: 1,
+      },
+      () => "next",
+    );
+    const evidence = JSON.parse(
+      fs.readFileSync(hostEvidencePath(root), "utf8"),
+    ) as {
+      events: string[];
+      capabilities: Record<string, unknown>;
+    };
+    expect(evidence.events).toEqual(
+      expect.arrayContaining([
+        "agent/pre-step",
+        "tools/pre-execute",
+        "subagent/end",
+        "commands",
+        "shell/env",
+      ]),
+    );
+    expect(evidence.capabilities).toMatchObject({
+      sessionStart: true,
+      workflowState: true,
+      subagentContext: true,
+      dispatchAdmission: "block",
+      shellIdentity: true,
+      wait: true,
+      commands: true,
+      subagentBackground: "supported",
+    });
   });
 });

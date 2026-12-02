@@ -15,9 +15,16 @@ export interface DshContextBlock {
   priority?: number;
 }
 
+export type DshContextMutation =
+  | { op: "deny"; code?: string; reason: string; next?: readonly string[] }
+  | { op: "set-prompt"; value: string; marker?: string }
+  | { op: "prepend-prompt"; value: string; marker?: string }
+  | { op: "set-env"; name: string; value: string };
+
 export interface DshContextResponse {
   schemaVersion: number;
   blocks: readonly DshContextBlock[];
+  mutations?: readonly DshContextMutation[];
   session?: {
     key?: string | null;
     task?: string | null;
@@ -60,6 +67,12 @@ export const PHONIA_MESSAGE_MARKER = 'source="phronia"';
 const TRUNCATION_NOTICE = "\n\n[phronia: context truncated]";
 
 export function digestContextResponse(response: DshContextResponse): string {
+  const mutationTexts = (response.mutations ?? [])
+    .filter(
+      (mutation) =>
+        mutation.op === "set-prompt" || mutation.op === "prepend-prompt",
+    )
+    .map((mutation) => `${mutation.op}:${mutation.value}`);
   const parts = [
     `schema:${response.schemaVersion}`,
     `task:${response.session?.task ?? ""}`,
@@ -67,6 +80,7 @@ export function digestContextResponse(response: DshContextResponse): string {
     `stale:${response.session?.taskStale === true ? "1" : "0"}`,
     `degraded:${response.degraded === true ? "1" : "0"}`,
     ...response.blocks.map((block) => block.text),
+    ...mutationTexts,
   ];
   return createHash("sha256")
     .update(parts.join("\u0000"), "utf8")
@@ -79,10 +93,7 @@ export function renderContextResponse(
   maxBytes: number,
 ): RenderedContext {
   const digest = digestContextResponse(response);
-  const raw = response.blocks
-    .map((block) => block.text)
-    .filter((text) => text.trim().length > 0)
-    .join("\n\n");
+  const raw = contextTexts(response).join("\n\n");
   const text = truncateUtf8(raw, maxBytes);
   if (text.length === 0) {
     return { text: "", digest, marker: "", rendered: "" };
@@ -96,6 +107,30 @@ export function renderContextResponse(
     "</system-reminder>",
   ].join("\n");
   return { text, digest, marker, rendered };
+}
+
+/**
+ * Visible context text for a plan.
+ *
+ * dsh cannot rewrite tool arguments, so a `set-prompt` / `prepend-prompt`
+ * mutation is downgraded to context. Including those values here means the
+ * child's first `agent/pre-step` injects the same text without duplicating the
+ * mapping.
+ */
+export function contextTexts(response: DshContextResponse): string[] {
+  const texts = response.blocks
+    .map((block) => block.text)
+    .filter((text) => text.trim().length > 0);
+  for (const mutation of response.mutations ?? []) {
+    if (
+      (mutation.op === "set-prompt" || mutation.op === "prepend-prompt") &&
+      typeof mutation.value === "string" &&
+      mutation.value.trim().length > 0
+    ) {
+      texts.push(mutation.value);
+    }
+  }
+  return texts;
 }
 
 export function markerFor(digest: string): string {
@@ -112,6 +147,25 @@ export function isPhroniaMessage(message: unknown): boolean {
 
 export function stripPhroniaMessages(messages: readonly unknown[]): unknown[] {
   return messages.filter((message) => !isPhroniaMessage(message));
+}
+
+/**
+ * True when any message already carries a Phronia marker or source attribute.
+ * The child-side fallback uses this to avoid injecting a second copy after a
+ * dispatch attached the same digest.
+ */
+export function hasPhroniaMarker(messages: unknown): boolean {
+  if (!Array.isArray(messages)) return false;
+  return messages.some((message) => isPhroniaMessage(message));
+}
+
+/** True when a specific Phronia marker/digest is already present. */
+export function hasMarker(messages: unknown, marker: string): boolean {
+  if (!Array.isArray(messages) || marker.length === 0) return false;
+  return messages.some((message) => {
+    const text = messageText(message);
+    return text?.includes(marker) ?? false;
+  });
 }
 
 /**

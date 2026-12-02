@@ -78,9 +78,42 @@ runtime-evidence overlay.
 - `phronia dsh install --profile <name>` is the only install path.
   `phronia init --dsh` prints the command; `--with-dsh-plugin` opts into
   running it. `init` never writes a profile by default.
-- Phase 1 registers only `agent/pre-step` and `shellEnv`. `tools/pre-execute`
-  admission, `phronia_wait`, host commands, and child-side injection remain
-  Phase 2.
+- Phase 2 extends the same plugin and evidence record:
+  - `tools/pre-execute` parses the role and `Active task:` from the dispatch
+    payload, evaluates the `subagent-spawn` plan, and returns the official
+    dsh pre-tool decision `{kind:"allow"}` / `{kind:"deny", reason}` /
+    `{kind:"ask", reason}` (or `next()` for non-dispatch/failure). dsh
+    pre-tool decisions cannot attach context or rewrite arguments.
+  - The child's own first `agent/pre-step` is the primary context path. It
+    injects the plan as one `<system-reminder>` message, reusing the plan
+    cached by the dispatch evaluation keyed by role + task (or evaluating it
+    when the dispatch hook did not run). Dedupe uses role + task and the
+    `<!-- phronia-dsh:<digest> -->` marker. The role-skill pull prelude remains
+    the no-plugin fallback.
+  - Evidence records `dispatchAdmission: "block"` only because a fake-host
+    admission proof test shows a denied waterfall does not create a child;
+    `ask` is recorded when configured. The plugin never claims prompt
+    rewriting.
+  - `phronia_wait` is registered with the official `ToolDefinition` shape
+    (`parameters`, `output.schema`, `execute`), subscribes to the direct
+    child's `subagent/end` (`SubagentRunEndInfo`), resolves a session id
+    directly or a name through the host catalog, ignores other parents, and
+    returns `completed | failed | aborted | refused | max-tokens | unknown`
+    with the reason and report path. It never polls, sleeps, or calls
+    `job_output`.
+  - `/phronia-status`, `/phronia-finish`, and `/phronia-doctor` set
+    `recordInput: false`, reject unexpected arguments/attachments, and are
+    read-only except `doctor --fix`'s project dsh template repair (never a
+    profile write).
+  - `compat.ts` maps the harness version to
+    `subagentBackground: supported | foreground-only | unknown`; the plugin
+    appends a concrete `Phronia dsh host:` capability line to session context.
+    Unknown versions fail closed to foreground dispatch.
+- Optional services remain optional: a profile without `tools`, `commands`, or
+  `subagents` still loads and records the matching capability as false.
+  `phronia_wait` registers whenever `tools.register` and the event bus exist;
+  `subagents` is only needed for name resolution, and without it a name is
+  rejected with a reason while a session id still works.
 
 ## Consequences
 
@@ -94,12 +127,17 @@ runtime-evidence overlay.
 - `doctor` gains one `context.shellIdentity` feature line for every platform,
   derived from the same matrix; this is additive and does not change existing
   availability.
-- Phase 2 can extend the same evidence record (`tools/pre-execute`,
-  `subagent/end`, `commands`) without a parallel mechanism.
+- Phase 2 evidence extends the same record with `tools/pre-execute`,
+  `subagent/end`, and `commands`, plus `subagentContext`, `dispatchAdmission`,
+  `wait`, `commands`, and `subagentBackground` capabilities. There is no
+  parallel mechanism.
+- `doctor --platform dsh --fix` repairs project dsh template drift only
+  (missing or pristine files). It keeps user-modified files and never writes a
+  dsh profile.
 
 ## References
 
-- `packages/dsh-plugin/src/{index,context-bridge,messages,session-env,handshake}.ts`
+- `packages/dsh-plugin/src/{index,context-bridge,messages,session-env,handshake,subagent,wait,commands,compat}.ts`
 - `packages/core/src/platform/{evidence,capabilities,features}.ts`
 - `packages/cli/src/commands/{dsh,doctor,init}.ts`
 - `.phronia/tasks/12-02-dsh-parity/design.md` sections 5, 7, 9
