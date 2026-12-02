@@ -9,7 +9,8 @@
  */
 
 import path from "node:path";
-import { capabilitiesFor } from "../../platform/capabilities.js";
+import { resolveCapabilities } from "../../platform/capabilities.js";
+import { readHostEvidence } from "../../platform/evidence.js";
 import type { PlatformId } from "../../platform/ids.js";
 import type { FsLike } from "../../state/fs.js";
 import { nodeFs, realPath } from "../../state/fs.js";
@@ -64,7 +65,11 @@ export function agentMutationFor(agentType: string | null): AgentMutation {
 export function buildDispatchFacts(input: BuildDispatchFactsInput): DispatchFacts {
   const io = input.io ?? nodeFs;
   const root = input.root;
-  const capabilities = capabilitiesFor(input.platform.id, input.platform.adapterId);
+  const capabilities = resolveCapabilities(
+    input.platform.id,
+    input.platform.adapterId,
+    readHostEvidence(root, input.platform.id),
+  );
 
   const taskCache = new Map<string, TaskRecordView | null>();
   const readTask = (ref: string): TaskRecordView | null => {

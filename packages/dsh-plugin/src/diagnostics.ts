@@ -17,6 +17,9 @@ export interface DiagnosticSink {
 
 export function diagnostic(sink: DiagnosticSink, message: string): void {
   const text = `[phronia-dsh] ${message}`;
+  if (process.env.PHRONIA_DSH_DEBUG === "1") {
+    process.stderr.write(`${text}\n`);
+  }
   if (typeof sink.logger?.warn === "function") {
     sink.logger.warn(text);
     return;

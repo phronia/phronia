@@ -36,6 +36,7 @@ import {
   type DshContextMutation,
   type DshContextResponse,
   type DshStepPayload,
+  type RenderedContext,
 } from "./messages.js";
 import {
   argsFromPayload,
@@ -297,6 +298,8 @@ export interface ChildFallbackDeps {
   seen?: Set<string>;
   /** Per-child-session dedupe for hosts that rebuild the message list. */
   injected?: Set<string>;
+  /** Receives the rendered context so the caller can inject the pre-step decision. */
+  onRendered?: (rendered: RenderedContext) => void;
 }
 
 /**
@@ -426,6 +429,7 @@ export async function injectChildFallback(
     );
   }
 
+  deps.onRendered?.(rendered);
   applyPhroniaMessage(record as DshStepPayload, rendered.rendered, {
     first: true,
   });

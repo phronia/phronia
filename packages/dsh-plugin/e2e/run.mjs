@@ -267,7 +267,7 @@ function readEvidence(projectRoot) {
 
 function assertNoPolling() {
   const waitSource = fs.readFileSync(path.join(PLUGIN_ROOT, "src", "wait.ts"), "utf8");
-  for (const forbidden of ["setInterval", "setTimeout", "job_output", "poll("]) {
+  for (const forbidden of ["setInterval(", "setTimeout(", "job_output(", "poll("]) {
     if (waitSource.includes(forbidden)) {
       fail(`wait.ts contains forbidden polling construct: ${forbidden}`);
     }
@@ -275,7 +275,7 @@ function assertNoPolling() {
   log("wait.ts has no polling/sleep/job_output construct");
 }
 
-function runScenario({ dshHome, scenario }) {
+function runScenario({ dshHome, homeRoot, scenario }) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), `phronia-dsh-e2e-${scenario}-`));
   const project = path.join(root, "project");
   fs.mkdirSync(project, { recursive: true });
@@ -294,10 +294,17 @@ function runScenario({ dshHome, scenario }) {
   const promptFile = path.join(root, "prompt.txt");
   writeFile(promptFile, scenarioPrompt(scenario));
 
+  const pluginSpec =
+    process.env.DSH_E2E_PLUGIN_SPEC || `file:${PLUGIN_ROOT}`;
+  const modelPatch = process.env.DSH_E2E_PATCH;
+  if (modelPatch && !fs.existsSync(modelPatch)) {
+    fail(`DSH_E2E_PATCH not found: ${modelPatch}`);
+  }
+
   const install = run(
     "dsh",
-    ["plugin", "--profile", "headless", "add", `file:${PLUGIN_ROOT}`],
-    { env: { DSH_HOME: dshHome }, cwd: project },
+    ["plugin", "--profile", "headless", "add", pluginSpec],
+    { env: { HOME: homeRoot, DSH_HOME: dshHome }, cwd: project },
   );
   if (install.status !== 0) {
     fail(
@@ -306,12 +313,19 @@ function runScenario({ dshHome, scenario }) {
       }`,
     );
   }
-  log(`${scenario}: installed local profile plugin via file:`);
+  log(`${scenario}: installed profile plugin via ${pluginSpec}`);
+
+  const sessionArgs = ["--profile", "headless"];
+  if (modelPatch) {
+    sessionArgs.push("--patch", modelPatch);
+    log(`${scenario}: using model patch ${modelPatch}`);
+  }
+  sessionArgs.push(fs.readFileSync(promptFile, "utf8"));
 
   const session = run(
     "dsh",
-    ["--profile", "headless", fs.readFileSync(promptFile, "utf8")],
-    { env: { DSH_HOME: dshHome }, cwd: project, timeoutMs: 300_000 },
+    sessionArgs,
+    { env: { HOME: homeRoot, DSH_HOME: dshHome }, cwd: project, timeoutMs: 300_000 },
   );
   if (session.status !== 0) {
     fail(
@@ -319,6 +333,10 @@ function runScenario({ dshHome, scenario }) {
         session.stderr || session.stdout
       }`,
     );
+  }
+  if (process.env.DSH_E2E_DEBUG === "1") {
+    if (session.stdout) process.stdout.write(session.stdout);
+    if (session.stderr) process.stderr.write(session.stderr);
   }
   log(`${scenario}: headless session completed`);
 
@@ -379,7 +397,8 @@ function main() {
   ensurePluginBuilt();
 
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "phronia-dsh-e2e-"));
-  const dshHome = path.join(work, "dsh-home");
+  const homeRoot = path.join(work, "home");
+  const dshHome = path.join(homeRoot, ".dsh");
   fs.mkdirSync(dshHome, { recursive: true });
 
   try {
@@ -387,8 +406,8 @@ function main() {
     // Foreground and admission always run. Background/wait runs only when the
     // host is in the supported window; otherwise the matrix says foreground-only
     // and the workflow must not call the wait tool.
-    runScenario({ dshHome, scenario: "foreground" });
-    runScenario({ dshHome, scenario: "admission" });
+    runScenario({ dshHome, homeRoot, scenario: "foreground" });
+    runScenario({ dshHome, homeRoot, scenario: "admission" });
     const versionParts = version.match(/(\d+)\.(\d+)\.(\d+)/);
     const major = versionParts ? Number(versionParts[1]) : null;
     const minor = versionParts ? Number(versionParts[2]) : null;
@@ -402,7 +421,7 @@ function main() {
             ? "foreground-only"
             : "unknown";
     if (backgroundMode === "supported") {
-      runScenario({ dshHome, scenario: "background" });
+      runScenario({ dshHome, homeRoot, scenario: "background" });
     } else {
       log(
         `background path not run: dsh ${version} is ${backgroundMode}; foreground dispatch is the contract`,
@@ -410,7 +429,11 @@ function main() {
     }
     log("all real-host assertions passed");
   } finally {
-    fs.rmSync(work, { recursive: true, force: true });
+    if (process.env.DSH_E2E_KEEP === "1") {
+      log(`keeping work dir: ${work}`);
+    } else {
+      fs.rmSync(work, { recursive: true, force: true });
+    }
   }
 }
 

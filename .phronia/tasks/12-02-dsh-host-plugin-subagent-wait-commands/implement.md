@@ -24,7 +24,7 @@ Run `pnpm install --frozen-lockfile` in the new worktree.
 
 - [ ] Extend `packages/dsh-plugin/src/index.ts` with optional `tools`,
       `commands`, and subagent settlement service types.
-- [ ] Keep `inject` empty; register each surface only when present.
+- [ ] Declare the standard services in `inject`; a profile without one leaves the plugin pending.
 - [ ] One diagnostic per absent surface; record evidence false.
 - [ ] Add dispose coverage for every registration.
 

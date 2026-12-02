@@ -9,6 +9,7 @@ import { hostEvidencePath } from "../src/handshake.js";
 import {
   apply,
   createPreStepHandler,
+  inject,
   type DshPluginContext,
   type DshPreStepHandler,
 } from "../src/index.js";
@@ -17,6 +18,18 @@ import type { DshCommandDefinition } from "../src/commands.js";
 import { DispatchInjections } from "../src/injection.js";
 import { createDispatchHandler } from "../src/subagent.js";
 import type { DshToolDefinition } from "../src/tools.js";
+
+describe("plugin manifest", () => {
+  it("declares every host service the plugin reads", () => {
+    expect(inject).toEqual([
+      "commands",
+      "shellEnv",
+      "subagents",
+      "tools",
+      "sessionProjections",
+    ]);
+  });
+});
 
 const capabilities: DshHandshakeCapabilities = {
   sessionStart: true,
@@ -80,8 +93,10 @@ function fakeContext(overrides: Partial<DshPluginContext> = {}): FakeContext {
       },
     },
     logger,
-    onDispose(callback) {
-      disposeCallbacks.push(callback);
+    effect(fn) {
+      const cleanup = fn();
+      disposeCallbacks.push(cleanup);
+      return cleanup;
     },
     ...overrides,
   };

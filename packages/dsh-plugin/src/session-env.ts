@@ -79,9 +79,8 @@ export function extractSessionId(execution: unknown): string | null {
  * disposer when it supplies one; callers should unwind it on unload.
  */
 export function registerSessionEnv(ctx: DshShellEnvContext): DisposableLike {
-  const register = ctx.shellEnv?.register;
-  if (typeof register !== "function") return undefined;
-  return register({
+  if (typeof ctx.shellEnv?.register !== "function") return undefined;
+  return ctx.shellEnv.register({
     name: "phronia-dsh-session",
     variables: {
       [DSH_CONTEXT_ENV]: {

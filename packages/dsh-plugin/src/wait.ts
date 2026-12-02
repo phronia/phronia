@@ -142,7 +142,12 @@ export function createWaitTool(
     description:
       "Wait for a direct Phronia sub-agent to settle. Returns its session id, terminal state, reason, and report path. Fails closed on any non-success state.",
     parameters: WAIT_INPUT_SCHEMA,
-    output: { schema: WAIT_OUTPUT_SCHEMA },
+    output: {
+      schema: WAIT_OUTPUT_SCHEMA,
+      render: (_args: unknown, value: unknown) => [
+        { type: "text", text: JSON.stringify(value) },
+      ],
+    },
     isConcurrencySafe: () => true,
     execute: async (rawInput: unknown, rawContext?: unknown) => {
       const input = asRecord(rawInput);

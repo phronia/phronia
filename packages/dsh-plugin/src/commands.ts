@@ -122,11 +122,10 @@ export function registerCommands(
   config: ResolvedDshPluginConfig,
   deps: CommandDeps = {},
 ): (() => void) | null {
-  const register = host.commands?.register;
-  if (typeof register !== "function") return null;
+  if (typeof host.commands?.register !== "function") return null;
   const disposers: (() => void)[] = [];
   for (const definition of createCommandDefinitions(config, deps)) {
-    const disposable = register(definition);
+    const disposable = host.commands.register(definition);
     if (typeof disposable === "function") disposers.push(disposable);
     else if (disposable && typeof disposable.dispose === "function") {
       disposers.push(() => disposable.dispose?.());

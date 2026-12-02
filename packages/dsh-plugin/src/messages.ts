@@ -7,7 +7,7 @@
  * changed task or status lands exactly once.
  */
 
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 export interface DshContextBlock {
   id?: string;
@@ -35,8 +35,10 @@ export interface DshContextResponse {
 }
 
 export interface DshMessage {
+  id?: string;
   role?: string;
   content?: unknown;
+  source?: unknown;
   [key: string]: unknown;
 }
 
@@ -201,6 +203,46 @@ export function applyPhroniaMessage(
   }
   payload.messages = cleaned;
   return "messages";
+}
+
+/**
+ * Build the identified user message dsh expects in a `PreStepDecision`.
+ * `content` is a ContentBlock array and `source` carries the host-visible
+ * marker the transcript and the E2E harness look for.
+ */
+export function phroniaMessage(rendered: string): DshMessage {
+  return {
+    id: randomUUID(),
+    role: "user",
+    content: [{ type: "text", text: rendered }],
+    source: { kind: "phronia", form: "breadcrumb" },
+  };
+}
+
+/**
+ * Inject the rendered context into a `PreStepDecision`.
+ *
+ * The `agent/pre-step` waterfall delivers model-visible input through the
+ * decision's `messages`; mutating the event payload has no effect. `first`
+ * prepends for session start/compaction, later steps append after stripping any
+ * prior Phronia message so only one breadcrumb is visible.
+ */
+export function injectPhroniaDecision(
+  decision: unknown,
+  rendered: string,
+  options: { first: boolean },
+): unknown {
+  if (rendered.length === 0) return decision;
+  const record = asRecord(decision);
+  if (!record || record.kind !== "enter" || !Array.isArray(record.messages)) {
+    return decision;
+  }
+  const cleaned = stripPhroniaMessages(record.messages);
+  const message = phroniaMessage(rendered);
+  const messages = options.first
+    ? [message, ...cleaned]
+    : [...cleaned, message];
+  return { ...record, messages };
 }
 
 export function latestUserText(messages: unknown): string | null {

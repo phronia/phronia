@@ -60,11 +60,13 @@ import {
 } from "./injection.js";
 import {
   applyPhroniaMessage,
+  injectPhroniaDecision,
   latestUserText,
   promptHasSkipKeyword,
   renderContextResponse,
   type DshInbox,
   type DshStepPayload,
+  type RenderedContext,
 } from "./messages.js";
 import {
   cwdFromPayload,
@@ -111,7 +113,7 @@ export interface DshPluginContext {
   subagents?: DshSubagentService;
   sessionProjections?: DshSessionProjectionService;
   logger?: DshPluginLogger;
-  onDispose?: (callback: () => void) => void;
+  effect?: (fn: () => () => void) => unknown;
 }
 
 export interface InjectionDeps {
@@ -130,7 +132,13 @@ interface SessionState {
 }
 
 export const name = PLUGIN_ID;
-export const inject: readonly string[] = [];
+export const inject: readonly string[] = [
+  "commands",
+  "shellEnv",
+  "subagents",
+  "tools",
+  "sessionProjections",
+];
 
 export function apply(
   ctx: DshPluginContext,
@@ -281,8 +289,8 @@ export function apply(
     diagnostic(ctx, "agent/pre-step is unavailable; context injection disabled");
   }
 
-  if (disposers.length > 0 && typeof ctx.onDispose === "function") {
-    ctx.onDispose(() => {
+  if (disposers.length > 0 && typeof ctx.effect === "function") {
+    ctx.effect(() => () => {
       for (const dispose of disposers) dispose();
     });
   }
@@ -317,11 +325,17 @@ export function createPreStepHandler(
 
     const sessionId = sessionIdFromPayload(payload);
     if (!sessionId) {
-      diagnostic(ctx, "agent/pre-step payload has no session id; skipping");
+      diagnostic(
+        ctx,
+        `agent/pre-step payload has no session id; keys=${Object.keys(payload).join(
+          ",",
+        )}; hasAgent=${payload.agent !== undefined}`,
+      );
       return next?.();
     }
 
     if (isSubagentPayload(payload)) {
+      const childRender: { value: RenderedContext | null } = { value: null };
       await injectChildFallback(payload, ctx, config, handshake, {
         runContext: runBridge,
         env,
@@ -329,8 +343,15 @@ export function createPreStepHandler(
         writeEvidence: (root) => writeEvidence(root),
         seen: childSeen,
         injected: childInjected,
+        onRendered: (rendered) => {
+          childRender.value = rendered;
+        },
       });
-      return next?.();
+      const decision = await next?.();
+      const rendered = childRender.value;
+      return rendered
+        ? injectPhroniaDecision(decision, rendered.rendered, { first: true })
+        : decision;
     }
 
     const state = stateFor(sessions, sessionId);
@@ -404,7 +425,8 @@ export function createPreStepHandler(
     state.lastMarker = rendered.marker;
     state.injectedOnce = true;
     state.lastTurnKey = turnKey;
-    return next?.();
+    const decision = await next?.();
+    return injectPhroniaDecision(decision, rendered.rendered, { first });
   };
 }
 

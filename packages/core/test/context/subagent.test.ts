@@ -199,6 +199,90 @@ describe("task_ref prompt fallback (W5)", () => {
   });
 });
 
+describe("dsh evidence-aware dispatch admission", () => {
+  let root: string;
+  const blocked = ".phronia/tasks/01-01-blocked";
+
+  function evidencePath(): string {
+    return path.join(root, ".phronia/.runtime/harness/dsh.plugin.json");
+  }
+
+  function dshRequest(): ContextRequest {
+    return {
+      schemaVersion: 1,
+      event: "subagent-spawn",
+      platform: { id: "dsh", adapterId: "dsh@v2" },
+      projectRoot: root,
+      input: {
+        session_id: "s1",
+        agent_type: "implement",
+        task_ref: blocked,
+        prompt: `Active task: ${blocked}`,
+        allow_single_session_fallback: false,
+      },
+      env: {},
+    };
+  }
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "phronia-subagent-dsh-"));
+    seed(root);
+    fs.mkdirSync(path.join(root, blocked), { recursive: true });
+    fs.writeFileSync(
+      path.join(root, blocked, "task.json"),
+      JSON.stringify({ id: "blocked", title: "Blocked", status: "planning" }),
+    );
+    fs.mkdirSync(path.dirname(evidencePath()), { recursive: true });
+    fs.writeFileSync(
+      evidencePath(),
+      `${JSON.stringify(
+        {
+          schemaVersion: 1,
+          platform: "dsh",
+          adapterId: "dsh@v2",
+          harnessVersion: "0.2.2-rc.5",
+          projectRoot: root,
+          plugin: {
+            id: "@phronia/dsh",
+            version: "test",
+            apiVersion: "1",
+            contextSchemaVersion: 1,
+          },
+          events: ["agent/pre-step", "tools/pre-execute", "shell/env"],
+          capabilities: {
+            sessionStart: true,
+            workflowState: true,
+            subagentContext: true,
+            dispatchAdmission: "block",
+            shellIdentity: true,
+          },
+          at: new Date().toISOString(),
+        },
+        null,
+        2,
+      )}\n`,
+    );
+  });
+
+  afterEach(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("denies a planning task when evidence grants block", () => {
+    const response = buildSubagentSpawn(dshRequest());
+    const deny = response.mutations.find((mutation) => mutation.op === "deny");
+    expect(deny?.code).toBe("DISPATCH_TASK_NOT_IN_PROGRESS");
+  });
+
+  it("does not hard-deny when evidence is absent", () => {
+    fs.rmSync(evidencePath());
+    const response = buildSubagentSpawn(dshRequest());
+    expect(response.mutations.some((mutation) => mutation.op === "deny")).toBe(
+      false,
+    );
+  });
+});
+
 describe.skipIf(!pythonAvailable)("subagent prompt parity", () => {
   let root: string;
 

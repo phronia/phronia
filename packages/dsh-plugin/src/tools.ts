@@ -21,6 +21,7 @@ export type DshEventHandler = (
 
 export interface DshToolOutput {
   schema?: unknown;
+  render?: (args: unknown, value: unknown) => unknown;
 }
 
 export interface DshToolDefinition {

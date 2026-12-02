@@ -8,7 +8,8 @@
 
 import path from "node:path";
 import { LAYOUT } from "../../layout/index.js";
-import { capabilitiesFor } from "../../platform/capabilities.js";
+import { capabilitiesFor, resolveCapabilities } from "../../platform/capabilities.js";
+import { readHostEvidence } from "../../platform/evidence.js";
 import { openState } from "../../state/index.js";
 import { diagnostic, type Diagnostic } from "../../state/diagnostics.js";
 import { readRuntimeFacts } from "../../state/runtime-facts.js";
@@ -130,9 +131,10 @@ export function buildSubagentSpawn(request: ContextRequest): ContextResponse {
     diagnostics.push(
       ...runtime.diagnostics.filter((item) => item.severity !== "info"),
     );
-    const capabilities = capabilitiesFor(
+    const capabilities = resolveCapabilities(
       request.platform.id,
       request.platform.adapterId,
+      readHostEvidence(root, request.platform.id),
     );
     const facts = buildDispatchFacts({
       state,

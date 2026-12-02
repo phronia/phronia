@@ -23,7 +23,9 @@ not a per-task worktree.
 
 The plugin must remain loadable when a profile lacks an optional service.
 
-- Keep `inject` empty (Phase 1 property).
+- Declare the standard services in `inject` (`commands`, `shellEnv`,
+  `subagents`, `tools`, `sessionProjections`). Cordis throws if a service is
+  read without injection; a profile that lacks one leaves the plugin pending.
 - In `apply`, probe `ctx.tools`, `ctx.commands`, and a subagent settlement
   source. Register each surface only when the host exposes it.
 - If a surface is absent, emit one diagnostic and record the corresponding

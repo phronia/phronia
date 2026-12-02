@@ -109,11 +109,19 @@ runtime-evidence overlay.
     `subagentBackground: supported | foreground-only | unknown`; the plugin
     appends a concrete `Phronia dsh host:` capability line to session context.
     Unknown versions fail closed to foreground dispatch.
-- Optional services remain optional: a profile without `tools`, `commands`, or
-  `subagents` still loads and records the matching capability as false.
-  `phronia_wait` registers whenever `tools.register` and the event bus exist;
-  `subagents` is only needed for name resolution, and without it a name is
-  rejected with a reason while a session id still works.
+- Cordis services must be declared in `inject`; reading a service property
+  without injection throws. The plugin declares `commands`, `shellEnv`,
+  `subagents`, `tools`, and `sessionProjections`, which the standard
+  web/headless/tui/desktop profiles provide. A custom minimal profile missing
+  one leaves the plugin pending rather than crashing.
+- The dispatch pipeline reads `.phronia/.runtime/harness/dsh.plugin.json` and
+  resolves `hookPolicy` through `resolveCapabilities`; that is what turns
+  `dispatchAdmission: block` into a real pre-tool deny. Without evidence, dsh
+  stays `inject` and a refusal degrades to a workspace guard.
+- The `agent/pre-step` listener injects an identified user message into the
+  `enter` decision's `messages`; mutating the event payload has no effect.
+- Service methods are invoked on their service to preserve `this`; the wait
+  tool declares the host-required `output.render`.
 - Phase 3 hardens and releases the same design:
   - Both `dsh@v1` and `dsh@v2` replay `session-start`, `user-prompt`,
     `subagent-spawn`, and `pre-shell` fixtures under
@@ -124,10 +132,11 @@ runtime-evidence overlay.
   - The background mapping is the data table `DSH_BACKGROUND_MATRIX`; an
     unlisted version is `unknown`.
   - `DSH_E2E=1 pnpm --filter @phronia/dsh test:e2e` is a gated, honest
-    real-host harness: temp `DSH_HOME`/profile, local `file:` install, scripted
-    headless session, and assertions over host evidence/transcripts. It skips
-    with a printed reason when `dsh` is absent and fails when
-    `DSH_E2E_REQUIRED=1`.
+    real-host harness: temporary `HOME` + `DSH_HOME` profile, local `file:`
+    install (or `DSH_E2E_PLUGIN_SPEC`), scripted headless session, and
+    assertions over host evidence/transcripts. It skips with a printed reason
+    when `dsh` is absent and fails when `DSH_E2E_REQUIRED=1`. `DSH_E2E_PATCH`
+    supplies a host model patch (for example PhantomQoder `deepseek-flash`).
   - `@phronia/dsh` is a third lockstep published package: release preflight,
     bump, publish plan, and publish workflow all cover core, cli, and dsh.
   - The ZCode → dsh migration keeps both projects, installs per profile,
@@ -153,6 +162,35 @@ runtime-evidence overlay.
 - `doctor --platform dsh --fix` repairs project dsh template drift only
   (missing or pristine files). It keeps user-modified files and never writes a
   dsh profile.
+
+## Real-host acceptance corrections
+
+The first real `dsh 0.2.2-rc.5` acceptance run exposed Cordis and host details
+that the fake-host tests did not cover. The implementation and this ADR now
+record them:
+
+- A plugin must list every service it reads in `inject`; otherwise Cordis
+  throws on the first property access. The standard profiles provide all five
+  services; a non-standard minimal profile leaves the plugin pending.
+- `tools/pre-execute` is admission-only. The host decision is
+  `allow | deny | cancel | ask`; `additionalContexts` belongs to post-tool
+  decisions and is not available there.
+- `agent/pre-step` delivery is the `enter` decision's `messages` array. The
+  listener must return a new decision with an identified `UserMessage`; payload
+  mutation is ignored.
+- The dispatch policy reads host evidence. `buildDispatchFacts` and
+  `buildSubagentSpawn` call `readHostEvidence` + `resolveCapabilities`, so a
+  plugin's `dispatchAdmission: block` produces a real deny. Without evidence,
+  dsh resolves to `inject` and a refusal becomes a workspace guard.
+- Service registration methods retain their receiver (`ctx.shellEnv.register`,
+  `ctx.commands.register`); detached calls lose `this`.
+- `ToolDefinition.output` requires a `render` function in addition to the
+  schema.
+- dsh `0.2.2` has no `run_in_background` subagent parameter. The subagent is
+  still continuable, so a headless parent that ends its turn before settlement
+  may not produce a child transcript; the E2E version matrix must use the
+  host's wait path (`phronia_wait`) rather than assuming the older foreground
+  form. This is an E2E scenario follow-up, not a plugin API gap.
 
 ## References
 

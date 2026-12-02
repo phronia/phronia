@@ -324,10 +324,10 @@ that a plugin is installed. Runtime availability comes from evidence.
       name: "@phronia/dsh"
 ```
 
-The plugin declares `inject` only for services it cannot run without. Optional
-features check `ctx.<service>` and skip with a diagnostic. A profile that
-lacks `sessionProjections` still gets basic injection; it does not fail to
-load.
+The plugin declares the services it reads in `inject` (`commands`, `shellEnv`,
+`subagents`, `tools`, `sessionProjections`). Cordis throws when a service is
+read without injection; standard profiles provide all five, and a custom
+minimal profile missing one leaves the plugin pending rather than crashing.
 
 ### 5.8 Workflow dispatch mode
 
