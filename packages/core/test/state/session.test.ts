@@ -84,6 +84,48 @@ describe("context key resolution", () => {
     ).toBe("opencode_v2-session");
   });
 
+  it("lets DSH_PHRONIA_CONTEXT_ID outrank every other dsh identity", () => {
+    expect(
+      resolveContextKey(null, {
+        env: {
+          DSH_PHRONIA_CONTEXT_ID: "plugin-session",
+          DSH_SHELL: "1",
+          DSH_SESSION_ID: "shell-session",
+          PHRONIA_CONTEXT_ID: "generic-override",
+        },
+      }),
+    ).toMatchObject({ key: "plugin-session", source: "env" });
+  });
+
+  it("resolves a nested dsh shell with DSH_SHELL=1 before PHRONIA_CONTEXT_ID", () => {
+    // A dsh shell launched from Codex inherits the outer PHRONIA_CONTEXT_ID
+    // but dsh rebuilds the DSH_* namespace, so the shell pair must win.
+    expect(
+      resolveContextKey(null, {
+        env: {
+          DSH_SHELL: "1",
+          DSH_SESSION_ID: "own",
+          PHRONIA_CONTEXT_ID: "outer-session",
+          CODEX_THREAD_ID: "outer",
+        },
+      }),
+    ).toMatchObject({ key: "dsh_own", source: "platform-env" });
+  });
+
+  it("does not treat a bare DSH_SESSION_ID as the shell-precedence pair", () => {
+    // Without DSH_SHELL=1 the generic override still wins; the DSH_SESSION_ID
+    // table entry only applies when the environment lookup is reached.
+    expect(
+      resolveContextKey(null, {
+        env: { DSH_SESSION_ID: "own", PHRONIA_CONTEXT_ID: "override" },
+      }).key,
+    ).toBe("override");
+    expect(
+      resolveContextKey(null, { env: { DSH_SHELL: "1", DSH_SESSION_ID: "own" } })
+        .key,
+    ).toBe("dsh_own");
+  });
+
   it("scopes inherited identity to the detected host", () => {
     const inherited = {
       OPENCODE_SESSION_ID: "opencode-child",

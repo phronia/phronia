@@ -130,7 +130,7 @@ export const SUBAGENT_CAPABILITIES: Record<PlatformId, SubagentCapabilities> = {
   codebuddy: SUBAGENT_UNKNOWN,
   copilot: SUBAGENT_NONE,
   droid: SUBAGENT_UNKNOWN,
-  dsh: SUBAGENT_NONE,
+  dsh: { execution: "parallel", workspace: "inherited", identity: "isolated" },
   pi: SUBAGENT_UNKNOWN,
   reasonix: SUBAGENT_NONE,
   zcode: { execution: "parallel", workspace: "inherited", identity: "isolated" },
@@ -368,7 +368,11 @@ const BASE_CAPABILITIES = {
     },
     environment: ENV_OK,
     loopControl: "full",
-    evidence: evidence("custom loop host; rule-gate reference implementation"),
+    evidence: {
+      verifiedAt: "2026-12-02",
+      verifiedBy: "dsh host-surface research",
+      notes: "pull-based project assets; native sub-agent roles; plugin surface reserved",
+    },
   },
   pi: {
     behavior: {
@@ -396,7 +400,7 @@ const BASE_CAPABILITIES = {
   },
   zcode: {
     behavior: {
-      sessionStart: config("project-hooks | bridge | prelude"),
+      sessionStart: plugin("via plugins.dirs"),
       subagentContext: hook("PreToolUse:Agent|Task"),
       workflowState: hook("UserPromptSubmit"),
       shellIdentity: hook("ticket"),
@@ -404,7 +408,11 @@ const BASE_CAPABILITIES = {
     },
     environment: ENV_OK,
     loopControl: "hooks",
-    evidence: evidence("three-path selection is runtime; see B7"),
+    evidence: {
+      verifiedAt: "2026-10-28",
+      verifiedBy: "ADR-0015",
+      notes: "project plugin + process hooks; project-hooks/bridge/prelude remain fallbacks",
+    },
   },
   trae: {
     behavior: {
@@ -531,7 +539,45 @@ interface AdapterCapabilityOverride {
  * Per-generation overrides. A platform without an entry keeps its historical
  * profile, so adding a shard never changes the other twenty platforms.
  */
+/**
+ * dsh generation bindings. Phase 0 ships project assets only, so every
+ * push/hook mechanism stays `none` with the matrix reason. Role skills and
+ * native sub-agent dispatch do not change these bindings; a later plugin
+ * overlay may upgrade them from runtime evidence.
+ */
+function dshBehaviorOverride(): Partial<BehaviorBindings> {
+  return {
+    sessionStart: none("pull-based; default profiles have no hooks"),
+    subagentContext: none("the loop itself injects context"),
+    workflowState: none("loop owns the turn"),
+    shellIdentity: none("loop owns the shell"),
+    agentDefinitions: native("skills"),
+  };
+}
+
 const ADAPTER_CAPABILITY_OVERRIDES: Record<string, AdapterCapabilityOverride> = {
+  "dsh@v1": {
+    behavior: dshBehaviorOverride(),
+    toolNames: {
+      subagent: ["subagent"],
+    },
+    evidence: {
+      verifiedAt: "2026-12-02",
+      verifiedBy: "dsh host-surface research",
+      notes: "plugin API 0.1.x; pull-based role skills; native sub-agent dispatch",
+    },
+  },
+  "dsh@v2": {
+    behavior: dshBehaviorOverride(),
+    toolNames: {
+      subagent: ["subagent"],
+    },
+    evidence: {
+      verifiedAt: "2026-12-02",
+      verifiedBy: "dsh host-surface research",
+      notes: "plugin API 0.2.x; run_in_background removed at 0.2.1-alpha.2",
+    },
+  },
   "opencode@v2": {
     behavior: {
       sessionStart: plugin("session.hook context"),
@@ -547,8 +593,8 @@ const ADAPTER_CAPABILITY_OVERRIDES: Record<string, AdapterCapabilityOverride> = 
     },
     evidence: {
       verifiedAt: "2026-10-28",
-      verifiedBy: "opencode v2 source audit",
-      notes: "@opencode/plugin 2.x; session context hook; shell env identity",
+      verifiedBy: "OpenCode v2 source audit",
+      notes: "session context hook, shell env identity; v1 plugin API retained",
     },
   },
 };

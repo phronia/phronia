@@ -23,6 +23,7 @@ DEFAULT_SESSION_COMMIT_MESSAGE = "chore: record journal"
 DEFAULT_MAX_JOURNAL_LINES = 2000
 DEFAULT_SESSION_AUTO_COMMIT = True
 DEFAULT_CODEX_DISPATCH_MODE = "auto"
+DEFAULT_DSH_DISPATCH_MODE = "auto"
 
 CONFIG_FILE = "config.yaml"
 
@@ -137,6 +138,57 @@ def get_session_auto_commit(repo_root: Path | None = None) -> bool:
     )
 
 
+def _get_dispatch_mode(
+    platform: str,
+    default: str,
+    invalid_fallback: str,
+    repo_root: Path | None = None,
+    *,
+    nested: bool = False,
+) -> str:
+    """Read a platform ``dispatch_mode`` with a per-platform safe fallback.
+
+    Codex reads the top-level ``codex.dispatch_mode``; dsh reads
+    ``platforms.dsh.dispatch_mode``. ``auto`` is the default and
+    ``sub-agent`` is a backwards-compatible alias; both mean native sub-agent
+    dispatch. ``inline`` keeps work in the main session. This CLI-facing
+    parser is the only place that warns for invalid values; hook readers fall
+    back without per-turn warning noise.
+    """
+    config = _load_config(repo_root)
+    if nested:
+        platforms = config.get("platforms")
+        if platforms is not None and not isinstance(platforms, dict):
+            print(
+                f"[WARN] invalid platforms config: {platforms!r}; using {invalid_fallback}",
+                file=sys.stderr,
+            )
+            return invalid_fallback
+        section = platforms.get(platform) if isinstance(platforms, dict) else None
+    else:
+        section = config.get(platform)
+    if section is None:
+        return default
+    if not isinstance(section, dict):
+        print(
+            f"[WARN] invalid {platform} config: {section!r}; using {invalid_fallback}",
+            file=sys.stderr,
+        )
+        return invalid_fallback
+
+    raw = section.get("dispatch_mode", default)
+    mode = str(raw).strip().lower()
+    if mode in ("auto", "inline"):
+        return mode
+    if mode == "sub-agent":
+        return "auto"
+    print(
+        f"[WARN] invalid {platform}.dispatch_mode value: {raw!r}; using {invalid_fallback}",
+        file=sys.stderr,
+    )
+    return invalid_fallback
+
+
 def get_codex_dispatch_mode(repo_root: Path | None = None) -> str:
     """Return Codex dispatch mode.
 
@@ -145,32 +197,25 @@ def get_codex_dispatch_mode(repo_root: Path | None = None) -> str:
     opt-out. ``sub-agent`` remains a backwards-compatible alias for ``auto``.
 
     Invalid explicit configuration falls back to ``inline`` rather than
-    unexpectedly dispatching a sub-agent. This CLI-facing parser is the only
-    place that emits a warning for invalid values; hook readers fail safely
-    without producing per-turn warning noise.
+    unexpectedly dispatching a sub-agent.
     """
-    config = _load_config(repo_root)
-    codex = config.get("codex")
-    if codex is None:
-        return DEFAULT_CODEX_DISPATCH_MODE
-    if not isinstance(codex, dict):
-        print(
-            f"[WARN] invalid codex config: {codex!r}; using inline",
-            file=sys.stderr,
-        )
-        return "inline"
-
-    raw = codex.get("dispatch_mode", DEFAULT_CODEX_DISPATCH_MODE)
-    mode = str(raw).strip().lower()
-    if mode in ("auto", "inline"):
-        return mode
-    if mode == "sub-agent":
-        return "auto"
-    print(
-        f"[WARN] invalid codex.dispatch_mode value: {raw!r}; using inline",
-        file=sys.stderr,
+    return _get_dispatch_mode(
+        "codex", DEFAULT_CODEX_DISPATCH_MODE, "inline", repo_root
     )
-    return "inline"
+
+
+def get_dsh_dispatch_mode(repo_root: Path | None = None) -> str:
+    """Return DeepSeek Harness (dsh) dispatch mode.
+
+    Default is ``auto``, which dispatches the native child-only role skills.
+    ``inline`` is an explicit opt-out. ``sub-agent`` remains an alias for
+    ``auto``. Invalid explicit configuration falls back to ``auto``: dsh's
+    Phase 0 baseline is native sub-agents, so a typo must not silently disable
+    the documented path.
+    """
+    return _get_dispatch_mode(
+        "dsh", DEFAULT_DSH_DISPATCH_MODE, "auto", repo_root, nested=True
+    )
 
 
 DEFAULT_CONTEXT_INJECTION_MAX_FILE_BYTES = 32768

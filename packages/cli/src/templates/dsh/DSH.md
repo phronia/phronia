@@ -1,15 +1,22 @@
 # Phronia on DeepSeek Harness (dsh)
 
-dsh is a **class-2 pull-based** Phronia host: no session-start hook auto-injects
-workflow context, so the agent loads the Phronia skills on demand through its
-skill-loader tool.
+dsh is a **class-2 pull-based + native sub-agent** Phronia host: no
+session-start hook auto-injects workflow context, so the agent loads the
+Phronia skills on demand through its skill-loader tool.
 
-| Capability | Status |
-| --- | --- |
-| Skills (`.agents/skills/phronia-*/SKILL.md`) | Works — dsh discovers this shared root natively |
-| Entry skills (`.dsh/skills/phronia-*/SKILL.md`) | Works — dsh's own project skill root (highest rank) |
-| Context hooks | None — pull-based: skills read `.phronia/` files directly |
-| Sub-agents | None shipped — implement/check/research run inline via the workflow skills |
+## Capability modes
+
+| Capability | Project assets only (Phase 0) | With `@phronia/dsh` plugin (later) |
+| --- | --- | --- |
+| Skills (`.agents/skills/phronia-*/SKILL.md`) | Yes — dsh discovers this shared root natively | Yes |
+| Entry skills (`.dsh/skills/phronia-*/SKILL.md`) | Yes — dsh's own project skill root (highest rank) | Yes |
+| Role skills (`.dsh/skills/phronia-agent-*/SKILL.md`) | Yes — child-only (`user-invocable: false`) | Yes |
+| Sub-agent dispatch | Native foreground sub-agent; main session implements/checks inline only when dispatch is unavailable | Native background sub-agent |
+| Session-scoped active task | `DSH_SHELL=1` + `DSH_SESSION_ID` | Managed per-execution `DSH_PHRONIA_CONTEXT_ID` |
+| Context hooks | None — pull-based: skills read `.phronia/` files directly | Per-turn breadcrumb injection |
+| Event-driven child wait | None — dispatch foreground | `phronia_wait` |
+| Utility commands | None — entry points are skills | `/phronia-status`, `/phronia-finish` |
+| Dispatch admission | `inject` only (context, never block) | Block when deny/ask is verified |
 
 ## Quick start
 
@@ -28,7 +35,12 @@ In dsh:
    (learned something worth capturing).
 2. Entry skills are `phronia-start` / `phronia-continue` / `phronia-finish-work`
    in `.dsh/skills/`. You can also ask for them by name at any time.
-3. Type `/phronia:finish-work` is a slash-command convention from other hosts —
+3. Implement/check/research run as native sub-agents: the main session
+   dispatches `phronia-agent-implement`, `phronia-agent-check`, or
+   `phronia-agent-research` with `Active task: <path>` on the first prompt
+   line. The child loads exactly that one role skill. If native dispatch is
+   unavailable, the main session does the work inline.
+4. Type `/phronia:finish-work` is a slash-command convention from other hosts —
    dsh has no slash palette, so say "finish the phronia task" instead, and the
    agent loads `phronia-finish-work`.
 
@@ -40,17 +52,29 @@ In dsh:
   `phronia-spec-bootstrap` / `phronia-session-insight` skills. Byte-identical
   to Codex / Gemini CLI / Pi / Kimi writes into the same shared root.
 - `.dsh/skills/` — dsh-private entry skills (`phronia-start` /
-  `phronia-continue` / `phronia-finish-work`).
+  `phronia-continue` / `phronia-finish-work`) and child-only role skills
+  (`phronia-agent-implement` / `phronia-agent-check` /
+  `phronia-agent-research`).
+- `.dsh/DSH.md` — this guide. It also gives dsh a tracked file in its config
+  dir for detection and uninstall scoping.
 - `.phronia/` — specs, tasks, workspace memory, and the shared scripts the
   skills invoke (`get_context.py`, `task.py`, ...).
 
 ## Notes
 
+- Dispatch mode override: set
+  `platforms.dsh.dispatch_mode: auto|sub-agent|inline` in
+  `.phronia/config.yaml`. `auto` (default) and `sub-agent` use native
+  sub-agent dispatch; `inline` keeps implement/check/research in the main
+  session. Invalid values fall back to `auto`.
 - Skill scripts pass `--platform dsh` to `get_context.py`; the value is used
   as a platform-scoped context key.
+- `DSH_SESSION_ID` is the canonical dsh identity. A dsh shell launched from
+  another host resolves `dsh_*` because dsh exports `DSH_SHELL=1` plus a
+  complete `DSH_*` namespace into every managed shell.
+- dsh writes no project-level hooks, settings, or declarative agent files.
+  Roles are skills under `.dsh/skills/`, dispatched as native sub-agents; no
+  `--agent` CLI id is used.
 - The shipped `minimal` agent preset composes only `bash` +
   `str_replace_editor`; the default presets include `web_search` and the
   filesystem/terminal tools the skills assume.
-- dsh has no project-level sub-agent definition surface, so Phronia ships no
-  `phronia-implement` / `phronia-check` / `phronia-research` agent prompts
-  here — the workflow skills run those phases inline in the main session.

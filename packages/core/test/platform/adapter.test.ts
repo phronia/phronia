@@ -3,7 +3,6 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  ADAPTERS,
   adapterById,
   adapterForRuntime,
   adaptersFor,
@@ -203,7 +202,10 @@ describe("adapter selection", () => {
     expect(adapterById("opencode@v1")).not.toBeNull();
     expect(adapterById("opencode@v2")).not.toBeNull();
     expect(adaptersFor("codex").map((entry) => entry.id)).toEqual(["codex@v1"]);
-    expect(ADAPTERS.some((entry) => entry.id === "dsh@v1")).toBe(true);
+    expect(adaptersFor("dsh").map((entry) => entry.id)).toEqual([
+      "dsh@v1",
+      "dsh@v2",
+    ]);
   });
 
   it("uses the reported adapter at runtime and falls back by platform", () => {
@@ -211,6 +213,91 @@ describe("adapter selection", () => {
     expect(adapterForRuntime("opencode", "opencode@v1").id).toBe("opencode@v1");
     expect(adapterForRuntime("opencode", "codex@v1").id).toBe("opencode@v1");
     expect(adapterForRuntime("opencode", null).id).toBe("opencode@v1");
+  });
+});
+
+describe("dsh adapter shards", () => {
+  const detected = (harnessVersion: string) => ({
+    status: "detected" as const,
+    harnessVersion,
+    source: "cli" as const,
+    confidence: "high" as const,
+  });
+
+  it("probes dsh --version", () => {
+    const result = probeHarnessVersion("dsh", () => "dsh 0.2.2-rc.5\n");
+    expect(result).toMatchObject({
+      status: "detected",
+      harnessVersion: "0.2.2",
+      source: "cli",
+      confidence: "high",
+    });
+  });
+
+  it("selects dsh@v1 for 0.1.x and dsh@v2 for 0.2.x", () => {
+    expect(
+      selectAdapter({ platform: "dsh", detection: detected("0.1.0-rc.6") }),
+    ).toMatchObject({ status: "ok", reason: "semver-match" });
+    expect(
+      selectAdapter({ platform: "dsh", detection: detected("0.1.0-rc.6") })
+        .adapter?.id,
+    ).toBe("dsh@v1");
+    expect(
+      selectAdapter({ platform: "dsh", detection: detected("0.2.2-rc.5") })
+        .adapter?.id,
+    ).toBe("dsh@v2");
+  });
+
+  it("marks an unverified dsh major unsupported without a newest-shard fallback", () => {
+    const selection = selectAdapter({
+      platform: "dsh",
+      detection: detected("0.3.0"),
+    });
+    expect(selection.adapter).toBeNull();
+    expect(selection.status).toBe("unsupported");
+    expect(selection.fallback).toBe("prelude");
+  });
+
+  it("degrades to dsh@v1 when the probe is unavailable", () => {
+    const selection = selectAdapter({
+      platform: "dsh",
+      detection: {
+        status: "unknown",
+        harnessVersion: null,
+        source: "none",
+        confidence: "low",
+        reason: "dsh --version is unavailable",
+      },
+    });
+    expect(selection.adapter?.id).toBe("dsh@v1");
+    expect(selection.status).toBe("degraded");
+    expect(selection.fallback).toBe("skills");
+  });
+
+  it("keeps a recorded dsh adapter when the probe is unavailable", () => {
+    const selection = selectAdapter({
+      platform: "dsh",
+      recorded: "dsh@v2",
+      detection: {
+        status: "unknown",
+        harnessVersion: null,
+        source: "none",
+        confidence: "low",
+      },
+    });
+    expect(selection.adapter?.id).toBe("dsh@v2");
+    expect(selection.status).toBe("ok");
+    expect(selection.reason).toBe("recorded-adapter");
+  });
+
+  it("lets a successful probe override the recorded dsh adapter", () => {
+    const selection = selectAdapter({
+      platform: "dsh",
+      recorded: "dsh@v1",
+      detection: detected("0.2.2"),
+    });
+    expect(selection.adapter?.id).toBe("dsh@v2");
+    expect(selection.reason).toBe("semver-match");
   });
 });
 

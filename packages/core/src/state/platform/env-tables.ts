@@ -16,6 +16,16 @@ export interface PlatformEnvEntry {
 }
 
 /**
+ * DSH identity names. dsh rebuilds its complete `DSH_*` namespace for every
+ * managed shell, so the shell pair cannot be inherited from an outer host.
+ * The plugin (Phase 1) writes `DSH_PHRONIA_CONTEXT_ID` per execution; Phase 0
+ * reserves the name as the highest-precedence value.
+ */
+export const DSH_SESSION_ENV = "DSH_SESSION_ID";
+export const DSH_SHELL_ENV = "DSH_SHELL";
+export const DSH_PLUGIN_CONTEXT_ENV = "DSH_PHRONIA_CONTEXT_ID";
+
+/**
  * MUST STAY FIRST: a DSH session can inherit an outer host's identity (DSH
  * launched from Codex still carries CODEX_THREAD_ID). The untargeted lookup
  * walks this table in order.

@@ -9,6 +9,9 @@
 import { createHash } from "node:crypto";
 import {
   CONVERSATION_ENV_KEYS,
+  DSH_PLUGIN_CONTEXT_ENV,
+  DSH_SESSION_ENV,
+  DSH_SHELL_ENV,
   SESSION_ENV_KEYS,
   TRANSCRIPT_ENV_KEYS,
   contextKeyPlatform,
@@ -76,6 +79,30 @@ export function resolveContextKey(
     detected === "session" && host
       ? sanitizeKey(envPlatformName(host) ?? host) || "session"
       : detected;
+
+  // DSH precedence. A dsh shell launched from another host inherits that
+  // host's identity (and possibly its PHRONIA_CONTEXT_ID), but dsh rebuilds
+  // the complete DSH_* namespace for every managed shell. The plugin-managed
+  // per-execution value wins first; the shell pair then outranks the generic
+  // override so nested dsh work is never attributed to the outer session.
+  const dshPluginOverride = stringValue(env[DSH_PLUGIN_CONTEXT_ENV]);
+  if (dshPluginOverride) {
+    return {
+      key: sanitizeKey(dshPluginOverride) || hashValue(dshPluginOverride),
+      source: "env",
+      platform,
+    };
+  }
+  if (stringValue(env[DSH_SHELL_ENV]) === "1") {
+    const dshSession = stringValue(env[DSH_SESSION_ENV]);
+    if (dshSession) {
+      return {
+        key: contextKey("dsh", "session", dshSession),
+        source: "platform-env",
+        platform,
+      };
+    }
+  }
 
   const override = stringValue(env.PHRONIA_CONTEXT_ID ?? env.TRELLIS_CONTEXT_ID);
   if (override) {

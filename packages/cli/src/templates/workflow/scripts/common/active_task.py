@@ -59,6 +59,14 @@ _KNOWN_PLATFORMS = {
     "dsh",
 }
 
+# DSH identity names. dsh rebuilds the complete DSH_* namespace for every
+# managed shell, so the pair cannot be inherited from an outer host. The
+# companion plugin (later phase) writes DSH_PHRONIA_CONTEXT_ID per execution;
+# this phase only reserves the name as the highest-precedence value.
+_DSH_SESSION_ENV = "DSH_SESSION_ID"
+_DSH_SHELL_ENV = "DSH_SHELL"
+_DSH_PLUGIN_CONTEXT_ENV = "DSH_PHRONIA_CONTEXT_ID"
+
 # Every name below records how it was checked. Do NOT add a name by analogy
 # with a neighbour: a 2026-08-05 audit of all 21 platforms found 12 of the 21
 # declared names had never existed anywhere — they were pattern-guessed from a
@@ -547,8 +555,22 @@ def resolve_context_key(
 
     `PHRONIA_CONTEXT_ID` is an explicit context-key override used by CLI
     scripts and subprocesses. It does not store the task itself.
+
+    DSH identity outranks that generic override. A dsh shell launched from
+    another host inherits that host's identity (and possibly its
+    `PHRONIA_CONTEXT_ID`), but dsh rebuilds the complete `DSH_*` namespace for
+    every managed shell: the plugin-managed `DSH_PHRONIA_CONTEXT_ID` wins
+    first, then `DSH_SHELL=1` + `DSH_SESSION_ID`, before the generic override.
     """
     if allow_environment_context:
+        plugin_override = _string_value(os.environ.get(_DSH_PLUGIN_CONTEXT_ENV))
+        if plugin_override:
+            return _sanitize_key(plugin_override) or _hash_value(plugin_override)
+        if _string_value(os.environ.get(_DSH_SHELL_ENV)) == "1":
+            dsh_session = _string_value(os.environ.get(_DSH_SESSION_ENV))
+            if dsh_session:
+                return _context_key("dsh", "session", dsh_session)
+
         override = _string_value(os.environ.get("PHRONIA_CONTEXT_ID"))
         if override:
             return _sanitize_key(override) or _hash_value(override)

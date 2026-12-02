@@ -1038,7 +1038,7 @@ describe("configurePlatform", () => {
     );
   });
 
-  it("configurePlatform('dsh') writes shared + dsh-private skills and the operator guide", async () => {
+  it("configurePlatform('dsh') writes shared + dsh-private skills, role skills, and the operator guide", async () => {
     await configurePlatform("dsh", tmpDir);
 
     // hasHooks=false → phronia-start stays as a user-invocable dsh skill
@@ -1064,6 +1064,33 @@ describe("configurePlatform", () => {
       ),
     ).toContain("--platform dsh");
 
+    // Child-only role skills use the phronia-agent-<role> name.
+    for (const role of ["implement", "check", "research"]) {
+      const skillPath = path.join(
+        tmpDir,
+        ".dsh",
+        "skills",
+        `phronia-agent-${role}`,
+        "SKILL.md",
+      );
+      expect(fs.existsSync(skillPath), `missing ${skillPath}`).toBe(true);
+      const content = fs.readFileSync(skillPath, "utf-8");
+      expect(content).toContain(`name: phronia-agent-${role}`);
+      expect(content).toContain("user-invocable: false");
+      expect(content).toContain("child-agent-only");
+      expect(content).toContain("## Recursion Guard");
+      if (role === "research") {
+        // Research keeps its standalone persistence protocol, no pull prelude.
+        expect(content).not.toContain(
+          "## Required: Load Phronia Context First",
+        );
+        expect(content).toContain("Persist");
+      } else {
+        expect(content).toContain("## Required: Load Phronia Context First");
+        expect(content).toContain(`${role}.jsonl`);
+      }
+    }
+
     // Shared workflow skills land in .agents/skills/, entry skills stay private
     expect(
       fs.existsSync(
@@ -1080,12 +1107,13 @@ describe("configurePlatform", () => {
       fs.readFileSync(path.join(tmpDir, ".dsh", "DSH.md"), "utf-8"),
     ).toContain("class-2");
 
-    // No hooks/settings — dsh ships no project-level hook surface
+    // No hooks/settings/declarative agents — dsh ships no such project surface.
     expect(fs.existsSync(path.join(tmpDir, ".dsh", "settings.json"))).toBe(
       false,
     );
     expect(fs.existsSync(path.join(tmpDir, ".dsh", "hooks"))).toBe(false);
     expect(fs.existsSync(path.join(tmpDir, ".dsh", "agents"))).toBe(false);
+    expect(fs.existsSync(path.join(tmpDir, ".dsh", "config.toml"))).toBe(false);
 
     expect(AI_TOOLS.dsh.templateContext.hasHooks).toBe(false);
     expect(AI_TOOLS.dsh.hasPythonHooks).toBe(false);

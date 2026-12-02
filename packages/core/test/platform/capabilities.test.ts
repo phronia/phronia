@@ -82,32 +82,49 @@ describe("capability matrix", () => {
     }
   });
 
-  it("matches the W0 values for the three verified harnesses", () => {
+  it("matches the W0 values for the verified dispatch harnesses", () => {
     expect(CAPABILITIES["claude-code"]).toMatchObject({
       subagentExecution: "nested",
       subagentWorkspace: "per-task",
       subagentIdentity: "shared",
     });
-    expect(CAPABILITIES.codex).toMatchObject({
-      subagentExecution: "parallel",
-      subagentWorkspace: "inherited",
-      subagentIdentity: "isolated",
-    });
-    expect(CAPABILITIES.zcode).toMatchObject({
-      subagentExecution: "parallel",
-      subagentWorkspace: "inherited",
-      subagentIdentity: "isolated",
+    for (const platform of ["codex", "zcode", "dsh"] as const) {
+      expect(CAPABILITIES[platform]).toMatchObject({
+        subagentExecution: "parallel",
+        subagentWorkspace: "inherited",
+        subagentIdentity: "isolated",
+      });
+    }
+  });
+
+  it("keeps dsh's push features closed while declaring native dispatch", () => {
+    const dsh = CAPABILITIES.dsh;
+    expect(dsh.hookPolicy).toBe("inject");
+    expect(dsh.loopControl).toBe("full");
+    expect(dsh.behavior.sessionStart.kind).toBe("none");
+    expect(dsh.behavior.subagentContext.kind).toBe("none");
+    expect(dsh.behavior.workflowState.kind).toBe("none");
+    expect(dsh.behavior.shellIdentity.kind).toBe("none");
+    expect(dsh.behavior.agentDefinitions).toMatchObject({
+      kind: "native",
+      detail: "skills",
     });
   });
 
   it("marks every platform without a sub-agent surface as none/unknown honestly", () => {
+    // A `subagentContext: none` platform can still dispatch native sub-agents;
+    // it only lacks a push/injection surface. dsh is that case.
+    const nativeDispatch = new Set(["claude-code", "codex", "zcode", "dsh"]);
     for (const id of PLATFORM_IDS) {
       const capabilities = CAPABILITIES[id];
+      if (nativeDispatch.has(id)) {
+        continue;
+      }
       if (capabilities.behavior.subagentContext.kind === "none") {
         expect(capabilities.subagentExecution, id).toBe("none");
         expect(capabilities.subagentWorkspace, id).toBe("none");
         expect(capabilities.subagentIdentity, id).toBe("none");
-      } else if (!["claude-code", "codex", "zcode"].includes(id)) {
+      } else {
         expect(capabilities.subagentExecution, id).toBe("unknown");
         expect(capabilities.subagentWorkspace, id).toBe("unknown");
         expect(capabilities.subagentIdentity, id).toBe("unknown");
@@ -117,7 +134,7 @@ describe("capability matrix", () => {
 
   it("gates coordinator.mode on parallel/nested + per-task only", () => {
     expect(featureStatus("claude-code", "coordinator.mode").available).toBe(true);
-    for (const platform of ["codex", "zcode"] as const) {
+    for (const platform of ["codex", "zcode", "dsh"] as const) {
       const status = featureStatus(platform, "coordinator.mode");
       expect(status.available).toBe(false);
       expect(status.reason).toContain("subagentWorkspace: inherited");
@@ -149,6 +166,23 @@ describe("capability matrix", () => {
 
     const codex = capabilitiesFor("codex");
     expect(codex.toolNames.shell).toContain("bash");
+  });
+
+  it("declares dsh generation overrides without upgrading push behaviour", () => {
+    for (const adapterId of ["dsh@v1", "dsh@v2"] as const) {
+      const profile = capabilitiesFor("dsh", adapterId);
+      expect(profile.behavior.sessionStart.kind).toBe("none");
+      expect(profile.behavior.subagentContext.kind).toBe("none");
+      expect(profile.behavior.workflowState.kind).toBe("none");
+      expect(profile.behavior.shellIdentity.kind).toBe("none");
+      expect(profile.behavior.agentDefinitions).toMatchObject({
+        kind: "native",
+        detail: "skills",
+      });
+      expect(profile.toolNames.subagent).toEqual(["subagent"]);
+      expect(profile.hookPolicy).toBe("inject");
+      expect(profile.subagentExecution).toBe("parallel");
+    }
   });
 
   it("declares a hookPolicy for every platform", () => {

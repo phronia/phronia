@@ -9,6 +9,31 @@ import { resolveCommands } from "../src/configurators/shared.js";
 import { collectDoctorReport, runDoctorCommand } from "../src/commands/doctor.js";
 import { refreshAdapterManifest } from "../src/commands/adapter-manifest.js";
 import { readAdapterManifest } from "@phronia/core";
+import { renderMatrixMarkdown } from "../src/cli/platform-matrix.js";
+
+describe("matrix markdown renderer", () => {
+  it("renders per-adapter mechanisms and keeps the richer evidence", () => {
+    const markdown = renderMatrixMarkdown();
+    const opencode = markdown
+      .split("\n")
+      .find((line) => line.startsWith("| `opencode` |"));
+    expect(opencode).toBeDefined();
+    expect(opencode).toContain(
+      "plugin experimental.chat.messages.transform (v1) / session.hook context (v2)",
+    );
+    expect(opencode).toContain(
+      "plugin tool.execute.before (v1) / tool.hook execute.before (v2)",
+    );
+    expect(markdown).toContain("OpenCode v2 source audit");
+
+    const zcode = markdown
+      .split("\n")
+      .find((line) => line.startsWith("| `zcode` |"));
+    expect(zcode).toBeDefined();
+    expect(zcode).toContain("plugin via plugins.dirs");
+    expect(markdown).toContain("ADR-0015");
+  });
+});
 
 describe("platform registry derivation", () => {
   it("covers PLATFORM_IDS exactly", () => {
@@ -150,6 +175,42 @@ describe("doctor report", () => {
       expect(
         codex?.features.find((feature) => feature.id === "task.dispatchAdmission"),
       ).toMatchObject({ available: false });
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("reports the dsh native sub-agent baseline with closed push features", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "phronia-doctor-dsh-"));
+    try {
+      const dsh = collectDoctorReport({
+        cwd: root,
+        platform: "dsh",
+        probe: false,
+      }).platforms[0];
+      expect(dsh?.adapter).toMatchObject({
+        adapterId: "dsh@v1",
+        status: "degraded",
+        fallback: "skills",
+      });
+      const byId = new Map(dsh?.features.map((f) => [f.id, f]));
+      for (const id of [
+        "context.sessionStart",
+        "context.subagent",
+        "context.workflowState",
+        "task.dispatchAdmission",
+      ]) {
+        expect(byId.get(id), id).toMatchObject({ available: false });
+      }
+      expect(byId.get("rules.gate")).toMatchObject({ available: true });
+      const coordinator = byId.get("coordinator.mode");
+      expect(coordinator).toMatchObject({ available: false });
+      expect(coordinator?.reason).toContain("subagentWorkspace: inherited");
+      expect(dsh?.dispatchAdmission).toMatchObject({
+        hookPolicy: "inject",
+        canBlock: false,
+        available: false,
+      });
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

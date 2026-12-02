@@ -256,9 +256,13 @@ describe("trellis template constants", () => {
     expect(config).toContain('DEFAULT_CODEX_DISPATCH_MODE = "auto"');
     expect(config).toContain('if mode == "sub-agent":');
     expect(config).toContain('return "auto"');
-    expect(config).toContain("using inline");
-    expect(workflowPhase).toContain('mode = "auto"');
-    expect(workflowPhase).toContain('return "codex-sub-agent" if mode == "auto" else "codex-inline"');
+    expect(config).toContain('"codex", DEFAULT_CODEX_DISPATCH_MODE, "inline"');
+    expect(workflowPhase).toContain("_SUBAGENT_DISPATCH_PLATFORMS");
+    expect(workflowPhase).toContain('"codex": ("inline", False)');
+    expect(workflowPhase).toContain('"dsh": ("auto", True)');
+    expect(workflowPhase).toContain(
+      'f"{platform_id}-sub-agent" if mode == "auto" else f"{platform_id}-inline"',
+    );
     expect(taskStore).toContain('get_codex_dispatch_mode(repo_root) == "auto"');
   });
 

@@ -205,7 +205,7 @@ Preserve existing task fields and artifacts. If the correct status cannot be det
 - 1.0 Create task `[required · once]` (only after task-creation consent)
 - 1.1 Requirement exploration `[required · repeatable]` (`prd.md`; complex tasks also need `design.md` + `implement.md`)
 - 1.2 Research `[optional · repeatable]`
-- 1.3 Configure context `[required · once]` — Claude Code, Cursor, OpenCode, Codex, Kiro, Gemini, Qoder, CodeBuddy, Copilot, Droid, Pi, Oh My Pi, ZCode, Snow, Reasonix, Grok, Kimi Code (sub-agent-dispatch platforms only; inline platforms skip)
+- 1.3 Configure context `[required · once]` — Claude Code, Cursor, OpenCode, Codex, DeepSeek Harness (dsh), Kiro, Gemini, Qoder, CodeBuddy, Copilot, Droid, Pi, Oh My Pi, ZCode, Snow, Reasonix, Grok, Kimi Code (sub-agent-dispatch platforms only; inline platforms skip)
 - 1.4 Activate task `[required · once]` (review gate, then `task.py start`; status → in_progress; then `phronia task workspace ensure`)
 - 1.5 Completion criteria
 
@@ -244,7 +244,7 @@ Parallel candidates: declare `meta.parallel.touches` / `depends_on`, then run `p
      therefore must cover every required step from implementation through
      commit, including Phase 3.3 spec update and Phase 3.4 commit. -->
 
-Sub-agent dispatch protocol applies to all platforms and all sub-agents, including native Codex `SubagentStart` context injection with child-side pull fallback, class-2 Gemini/Qoder/Copilot/Reasonix/Trae/Grok/Kimi Code, hook-backed ZCode/Snow, and `phronia-research`: every dispatch prompt starts with `Active task: <task path from task.py current>` before role-specific instructions. On Grok Build, use `spawn_subagent` with `subagent_type` set to the Trellis agent name (e.g. `phronia-implement`). On Kimi Code, dispatch the built-in `coder` / `explore` sub-agent with the matching `.kimi-code/skills/phronia-<role>/SKILL.md` instructions.
+Sub-agent dispatch protocol applies to all platforms and all sub-agents, including native Codex `SubagentStart` context injection with child-side pull fallback, class-2 Gemini/Qoder/Copilot/Reasonix/Trae/Grok/Kimi Code, hook-backed ZCode/Snow, native dsh `phronia-agent-*` role skills, and `phronia-research`: every dispatch prompt starts with `Active task: <task path from task.py current>` before role-specific instructions. On Grok Build, use `spawn_subagent` with `subagent_type` set to the Trellis agent name (e.g. `phronia-implement`). On Kimi Code, dispatch the built-in `coder` / `explore` sub-agent with the matching `.kimi-code/skills/phronia-<role>/SKILL.md` instructions. On DeepSeek Harness (dsh), dispatch the child-only `phronia-agent-<role>` skill and tell the child to load exactly that one role skill; Phase 0 dispatches foreground only, with no polling or sleep.
 
 [workflow-state:in_progress]
 Tools: `phronia-implement` / `phronia-research` are sub-agent types only (Task/Agent tool, NOT Skill; there is no skill by these names). `phronia-update-spec` is a skill. `phronia-check` exists as both; prefer the Agent form when verifying after code changes.
@@ -312,13 +312,21 @@ When a user request matches one of these intents inside an active task, route fi
 
 [/Claude Code, Cursor, OpenCode, codex-sub-agent, Kiro, Gemini, Qoder, CodeBuddy, Copilot, Droid, Pi, Oh My Pi, ZCode, Snow, Reasonix, Trae, Grok, Kimi Code]
 
-[codex-inline, Kilo, Antigravity, Devin, DeepSeek Harness]
+[dsh-sub-agent]
+
+- Planning or unclear requirements -> `phronia-brainstorm`.
+- `in_progress` implementation/check -> dispatch `phronia-agent-implement` / `phronia-agent-check` (child-only role skills).
+- Repeated debugging -> `phronia-break-loop`; spec updates -> `phronia-update-spec`.
+
+[/dsh-sub-agent]
+
+[codex-inline, dsh-inline, Kilo, Antigravity, Devin]
 
 - Planning or unclear requirements -> `phronia-brainstorm`.
 - Before editing -> `phronia-before-dev`; after editing -> `phronia-check`.
 - Repeated debugging -> `phronia-break-loop`; spec updates -> `phronia-update-spec`.
 
-[/codex-inline, Kilo, Antigravity, Devin, DeepSeek Harness]
+[/codex-inline, dsh-inline, Kilo, Antigravity, Devin]
 
 - Parallel planning, worktree/workspace decisions, or coordinator orchestration -> load `phronia-coordinator` and pass its capability gate before dispatching. Unsupported harnesses degrade to multi-session or serial; never pretend a batch was dispatched.
 
@@ -403,11 +411,24 @@ Spawn the research sub-agent:
 
 [/Claude Code, Cursor, OpenCode, codex-sub-agent, Kiro, Gemini, Qoder, CodeBuddy, Copilot, Droid, Pi, Oh My Pi, ZCode, Snow, Reasonix, Trae, Grok, Kimi Code]
 
-[codex-inline, Kilo, Antigravity, Devin, DeepSeek Harness]
+[dsh-sub-agent]
 
-Do the research in the main session directly and write findings into `{TASK_DIR}/research/`. `codex-inline` is the explicit mode that keeps work in the main session.
+Spawn the research sub-agent:
 
-[/codex-inline, Kilo, Antigravity, Devin, DeepSeek Harness]
+- **Role skill**: `phronia-agent-research` (the child loads exactly this one role skill)
+- **Task description**: Research <specific question>
+- **Dispatch prompt**: first line `Active task: <task path>`; state the child is already `phronia-agent-research` and must not spawn another role
+- **Key requirement**: Research output MUST be persisted to `{TASK_DIR}/research/`
+
+If native dispatch is unavailable, do the research in the main session and persist findings to `{TASK_DIR}/research/`.
+
+[/dsh-sub-agent]
+
+[codex-inline, dsh-inline, Kilo, Antigravity, Devin]
+
+Do the research in the main session directly and write findings into `{TASK_DIR}/research/`. `codex-inline` / `dsh-inline` is the explicit mode that keeps work in the main session.
+
+[/codex-inline, dsh-inline, Kilo, Antigravity, Devin]
 
 **Research artifact conventions**:
 - One file per research topic (e.g. `research/auth-library-comparison.md`)
@@ -420,7 +441,7 @@ Brainstorm and research can interleave freely — pause to research a technical 
 
 #### 1.3 Configure context `[required · once]`
 
-[Claude Code, Cursor, OpenCode, codex-sub-agent, Kiro, Gemini, Qoder, CodeBuddy, Copilot, Droid, Pi, Oh My Pi, ZCode, Snow, Reasonix, Trae, Grok, Kimi Code]
+[Claude Code, Cursor, OpenCode, codex-sub-agent, dsh-sub-agent, Kiro, Gemini, Qoder, CodeBuddy, Copilot, Droid, Pi, Oh My Pi, ZCode, Snow, Reasonix, Trae, Grok, Kimi Code]
 
 Curate `implement.jsonl` and `check.jsonl` so the Phase 2 sub-agents get the right spec/research context. These files were seeded on `task create` with a single self-describing `_example` line; your job here is to fill in real entries.
 
@@ -465,13 +486,13 @@ Ready gate: both `implement.jsonl` and `check.jsonl` must contain at least one r
 
 Skip this step only when both files already have real curated entries.
 
-[/Claude Code, Cursor, OpenCode, codex-sub-agent, Kiro, Gemini, Qoder, CodeBuddy, Copilot, Droid, Pi, Oh My Pi, ZCode, Snow, Reasonix, Trae, Grok, Kimi Code]
+[/Claude Code, Cursor, OpenCode, codex-sub-agent, dsh-sub-agent, Kiro, Gemini, Qoder, CodeBuddy, Copilot, Droid, Pi, Oh My Pi, ZCode, Snow, Reasonix, Trae, Grok, Kimi Code]
 
-[codex-inline, Kilo, Antigravity, Devin, DeepSeek Harness]
+[codex-inline, dsh-inline, Kilo, Antigravity, Devin]
 
 Skip this step. Context is loaded directly by the `phronia-before-dev` skill in Phase 2.
 
-[/codex-inline, Kilo, Antigravity, Devin, DeepSeek Harness]
+[/codex-inline, dsh-inline, Kilo, Antigravity, Devin]
 
 #### 1.4 Activate task `[required · once]`
 
@@ -570,11 +591,11 @@ or deletes them automatically.
 | `design.md` exists (complex tasks) | ✅ |
 | `implement.md` exists (complex tasks) | ✅ |
 
-[Claude Code, Cursor, OpenCode, codex-sub-agent, Kiro, Gemini, Qoder, CodeBuddy, Copilot, Droid, Pi, Oh My Pi, ZCode, Snow, Reasonix, Trae, Grok, Kimi Code]
+[Claude Code, Cursor, OpenCode, codex-sub-agent, dsh-sub-agent, Kiro, Gemini, Qoder, CodeBuddy, Copilot, Droid, Pi, Oh My Pi, ZCode, Snow, Reasonix, Trae, Grok, Kimi Code]
 
 | `implement.jsonl` and `check.jsonl` each contain at least one real curated entry (seed row does not count) | ✅ |
 
-[/Claude Code, Cursor, OpenCode, codex-sub-agent, Kiro, Gemini, Qoder, CodeBuddy, Copilot, Droid, Pi, Oh My Pi, ZCode, Snow, Reasonix, Trae, Grok, Kimi Code]
+[/Claude Code, Cursor, OpenCode, codex-sub-agent, dsh-sub-agent, Kiro, Gemini, Qoder, CodeBuddy, Copilot, Droid, Pi, Oh My Pi, ZCode, Snow, Reasonix, Trae, Grok, Kimi Code]
 
 ---
 
@@ -643,7 +664,21 @@ The platform prelude auto-handles the context load requirement:
 
 [/Kiro]
 
-[codex-inline, Kilo, Antigravity, Devin, DeepSeek Harness]
+[dsh-sub-agent]
+
+Dispatch the implement role as a native sub-agent:
+
+- **Role skill**: `phronia-agent-implement` (the child loads exactly this one role skill; `user-invocable: false`)
+- **Task description**: Implement the reviewed task artifacts, consulting materials under `{TASK_DIR}/research/`; finish by running project lint and type-check
+- **Dispatch prompt**: MUST start with `Active task: <task path>`, then state the child is already `phronia-agent-implement` and must implement directly, not spawn `phronia-agent-implement` / `phronia-agent-check`
+- **Context**: the role skill's pull-based prelude reads `implement.jsonl`, `prd.md`, `design.md` if present, and `implement.md` if present
+- **Foreground only in Phase 0**: dispatch foreground; do not poll, sleep, use `job_output`, or leave a background child without an event-driven wait path
+
+If native dispatch is unavailable, implement inline in the main session.
+
+[/dsh-sub-agent]
+
+[codex-inline, dsh-inline, Kilo, Antigravity, Devin]
 
 1. Load the `phronia-before-dev` skill to read project guidelines
 2. Read `{TASK_DIR}/prd.md`, then `design.md` if present, then `implement.md` if present
@@ -651,7 +686,7 @@ The platform prelude auto-handles the context load requirement:
 4. Implement the code per reviewed artifacts
 5. Run project lint and type-check
 
-[/codex-inline, Kilo, Antigravity, Devin, DeepSeek Harness]
+[/codex-inline, dsh-inline, Kilo, Antigravity, Devin]
 
 #### 2.2 Quality check `[required · repeatable]`
 
@@ -671,7 +706,21 @@ The check agent's job:
 
 [/Claude Code, Cursor, OpenCode, codex-sub-agent, Kiro, Gemini, Qoder, CodeBuddy, Copilot, Droid, Pi, Oh My Pi, ZCode, Snow, Reasonix, Trae, Grok, Kimi Code]
 
-[codex-inline, Kilo, Antigravity, Devin, DeepSeek Harness]
+[dsh-sub-agent]
+
+Dispatch the check role as a native sub-agent:
+
+- **Role skill**: `phronia-agent-check` (the child loads exactly this one role skill; `user-invocable: false`)
+- **Task description**: Review all code changes against specs and task artifacts; fix any findings directly; ensure lint and type-check pass
+- **Dispatch prompt**: MUST start with `Active task: <task path>`, then state the child is already `phronia-agent-check` and must review/fix directly, not spawn `phronia-agent-check` / `phronia-agent-implement`
+- **Context**: the role skill's pull-based prelude reads `check.jsonl`, `prd.md`, `design.md` if present, and `implement.md` if present
+- **Foreground only in Phase 0**: dispatch foreground; do not poll, sleep, use `job_output`, or leave a background child without an event-driven wait path
+
+If native dispatch is unavailable, check inline in the main session.
+
+[/dsh-sub-agent]
+
+[codex-inline, dsh-inline, Kilo, Antigravity, Devin]
 
 Load the `phronia-check` skill and verify the code per its guidance:
 - Spec compliance
@@ -680,7 +729,7 @@ Load the `phronia-check` skill and verify the code per its guidance:
 
 If issues are found → fix → re-check, until green.
 
-[/codex-inline, Kilo, Antigravity, Devin, DeepSeek Harness]
+[/codex-inline, dsh-inline, Kilo, Antigravity, Devin]
 
 **Final pass (before Phase 3.4 commit)**: the last 2.2 of a task must run full-scope, not just on the latest implement chunk. List all affected packages with `python3 ./.phronia/scripts/get_context.py --mode packages`, then load each package's spec index Quality Check section. This catches cross-layer / multi-package issues a mid-iteration local 2.2 cannot.
 

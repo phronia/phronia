@@ -25,6 +25,47 @@ describe("dsh collectDshTemplates", () => {
     expect(finish).toContain("`phronia-finish-work`");
   });
 
+  it("writes child-only role skills under .dsh/skills/phronia-agent-*", () => {
+    const files = collectDshTemplates();
+
+    for (const role of ["implement", "check", "research"]) {
+      const key = `.dsh/skills/phronia-agent-${role}/SKILL.md`;
+      const content = files.get(key);
+      expect(content, `missing ${key}`).toBeDefined();
+      expect(content).toContain(`name: phronia-agent-${role}`);
+      expect(content).toContain("user-invocable: false");
+      expect(content).toContain("child-agent-only");
+      expect(content).toContain("## Recursion Guard");
+    }
+  });
+
+  it("applies the pull-based prelude to implement/check but not research", () => {
+    const files = collectDshTemplates();
+
+    for (const role of ["implement", "check"]) {
+      const content = files.get(`.dsh/skills/phronia-agent-${role}/SKILL.md`);
+      expect(content).toContain("## Required: Load Phronia Context First");
+      expect(content).toContain(`${role}.jsonl`);
+      expect(content).toContain("Active task:");
+    }
+
+    const research = files.get(".dsh/skills/phronia-agent-research/SKILL.md");
+    expect(research).not.toContain("## Required: Load Phronia Context First");
+    expect(research).toContain("Persist");
+    expect(research).toContain("task.py current --source");
+  });
+
+  it("writes role skills only under .dsh (never a shared or agents path)", () => {
+    const files = collectDshTemplates();
+    for (const key of files.keys()) {
+      if (key.includes("phronia-agent-")) {
+        expect(key.startsWith(".dsh/skills/phronia-agent-")).toBe(true);
+        expect(key.startsWith(".agents/skills/")).toBe(false);
+        expect(key.startsWith(".dsh/agents/")).toBe(false);
+      }
+    }
+  });
+
   it("writes workflow + bundled skills to the shared .agents/skills/ root only", () => {
     const files = collectDshTemplates();
     expect(files.has(".agents/skills/phronia-check/SKILL.md")).toBe(true);

@@ -84,8 +84,24 @@ const OPENCODE_V2_EVENTS = {
   "pre-tool-use": "opencode-v2-tool-before",
 } as const;
 
+/**
+ * dsh event surface shared by the v1/v2 shards. The envelopes name what the
+ * bridge can emit; the presence of a plugin is proven separately by runtime
+ * evidence (a project-only install has none of these active).
+ */
+const DSH_EVENTS = {
+  "session-start": "dsh-agent-pre-step",
+  "user-prompt": "dsh-agent-pre-step",
+  "subagent-spawn": "dsh-tools-pre-execute",
+  "pre-tool-use": "dsh-tools-pre-execute",
+  "pre-shell": "dsh-shell-env",
+  "session-end": "dsh-subagent-end",
+} as const;
+
 export const ADAPTERS: readonly HarnessAdapter[] = [
-  ...PLATFORM_IDS.filter((id) => id !== "opencode").map((id) => adapter(id)),
+  ...PLATFORM_IDS.filter((id) => id !== "opencode" && id !== "dsh").map((id) =>
+    adapter(id),
+  ),
   adapter("opencode", {
     harnessRange: ">=1.0.0 <2.0.0",
     fallback: true,
@@ -95,6 +111,19 @@ export const ADAPTERS: readonly HarnessAdapter[] = [
     major: 2,
     harnessRange: ">=2.0.0 <3.0.0",
     envelopes: OPENCODE_V2_EVENTS,
+  }),
+  // dsh is a developer preview with breaking plugin API changes. The shards are
+  // explicit ranges; a version outside them is `unsupported` (no newest-shard
+  // fallback). v1 is the degraded fallback only when the probe is unavailable.
+  adapter("dsh", {
+    harnessRange: ">=0.1.0-rc.6 <0.2.0",
+    fallback: true,
+    envelopes: DSH_EVENTS,
+  }),
+  adapter("dsh", {
+    major: 2,
+    harnessRange: ">=0.2.0-rc.1 <0.3.0",
+    envelopes: DSH_EVENTS,
   }),
 ];
 

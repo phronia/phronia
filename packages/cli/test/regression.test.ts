@@ -3841,6 +3841,83 @@ print(json.dumps({
     });
   });
 
+  it("[dsh] Python CLIAdapter executes dsh paths, commands, and detection", () => {
+    setupTaskRepo();
+    fs.mkdirSync(path.join(tmpDir, ".dsh"), { recursive: true });
+    const probe = `
+import json
+import sys
+from pathlib import Path
+
+root = Path.cwd()
+sys.path.insert(0, str(root / ".phronia" / "scripts"))
+from common.cli_adapter import CLIAdapter, detect_platform
+
+adapter = CLIAdapter("dsh")
+print(json.dumps({
+    "config_dir_name": adapter.config_dir_name,
+    "agent_paths": [
+        adapter.get_agent_path(name, root).relative_to(root).as_posix()
+        for name in ("implement", "phronia-implement", "phronia-agent-implement")
+    ],
+    "commands_path": adapter.get_commands_path(root, "phronia", "start.md").relative_to(root).as_posix(),
+    "command_path": adapter.get_trellis_command_path("start"),
+    "run": adapter.build_run_command("implement", "test prompt"),
+    "resume": adapter.build_resume_command("session-abc"),
+    "cli_name": adapter.cli_name,
+    "supports_cli_agents": adapter.supports_cli_agents,
+    "requires_agent_definition_file": adapter.requires_agent_definition_file,
+    "detected": detect_platform(root),
+}))
+`;
+
+    const result = spawnSync(pythonCmd, ["-c", probe], {
+      cwd: tmpDir,
+      encoding: "utf-8",
+      env: sessionEnv(),
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual({
+      config_dir_name: ".dsh",
+      agent_paths: [
+        ".dsh/skills/phronia-agent-implement/SKILL.md",
+        ".dsh/skills/phronia-agent-implement/SKILL.md",
+        ".dsh/skills/phronia-agent-implement/SKILL.md",
+      ],
+      commands_path: ".dsh/skills/phronia-start/SKILL.md",
+      command_path: ".dsh/skills/phronia-start/SKILL.md",
+      run: ["dsh", "--profile", "headless", "test prompt"],
+      resume: ["dsh", "--profile", "tui", "--resume", "session-abc"],
+      cli_name: "dsh",
+      supports_cli_agents: true,
+      requires_agent_definition_file: false,
+      detected: "dsh",
+    });
+  });
+
+  it("[dsh] cli_adapter.py has explicit dsh branches in all key methods", () => {
+    expect(commonCliAdapter).toContain('"dsh"');
+    expect(commonCliAdapter).toContain(".dsh");
+    expect(commonCliAdapter).toContain(
+      'cmd = ["dsh", "--profile", "headless", prompt]',
+    );
+    expect(commonCliAdapter).toContain(
+      'return ["dsh", "--profile", "tui", "--resume", session_id]',
+    );
+    expect(commonCliAdapter).toContain(
+      'return f".dsh/skills/phronia-{name}/SKILL.md"',
+    );
+    expect(commonCliAdapter).toMatch(
+      /def get_agent_path[\s\S]*?if self\.platform == "dsh"[\s\S]*?phronia-agent-/,
+    );
+    expect(commonCliAdapter).toMatch(
+      /def cli_name[\s\S]*?elif self\.platform == "dsh":[\s\S]*?return "dsh"/,
+    );
+    expect(commonCliAdapter).toMatch(
+      /detect_platform[\s\S]*?\.dsh[\s\S]*?return "dsh"/,
+    );
+  });
+
   it("[grok] task.py start ignores GROK_SESSION_ID and enters degraded mode", () => {
     // GROK_SESSION_ID is a real Grok Build env var, but it is only injected
     // into hook script processes (confirmed against docs.x.ai and a real
@@ -4213,6 +4290,29 @@ print(json.dumps({
           { DSH_SESSION_ID: "own", CODEX_THREAD_ID: "outer" },
           null,
         ],
+        // A dsh shell launched from another host inherits the outer
+        // PHRONIA_CONTEXT_ID; DSH_SHELL=1 rebuilds the DSH_* namespace and must
+        // win before the generic override.
+        [
+          "dsh-nested-shell",
+          {
+            DSH_SHELL: "1",
+            DSH_SESSION_ID: "own",
+            PHRONIA_CONTEXT_ID: "outer",
+          },
+          null,
+        ],
+        // The plugin-managed per-execution value is the highest precedence.
+        [
+          "dsh-plugin-override",
+          {
+            DSH_PHRONIA_CONTEXT_ID: "plugin",
+            DSH_SHELL: "1",
+            DSH_SESSION_ID: "own",
+            PHRONIA_CONTEXT_ID: "outer",
+          },
+          null,
+        ],
       ],
     );
 
@@ -4236,6 +4336,8 @@ print(json.dumps({
       "zcode-prefers-real": "claude_real",
       dsh: "dsh_probe",
       "dsh-inherits-codex": "dsh_own",
+      "dsh-nested-shell": "dsh_own",
+      "dsh-plugin-override": "plugin",
     });
   });
 
@@ -8180,6 +8282,49 @@ print(len(entries))
     // claude does have one: its marker label in workflow.md is "Claude Code",
     // and resolving to the bare id used to strip its routing blocks silently.
     expect(result.claude_label).toBe("Claude Code");
+  });
+
+  it("[issue-dsh-dispatch-mode] resolve_effective_platform namespaces dsh into dsh-sub-agent / dsh-inline", () => {
+    setupTaskRepo();
+    writeTrellisScripts();
+    const probePath = path.join(tmpDir, "probe_dsh_effective_platform.py");
+    fs.writeFileSync(
+      probePath,
+      [
+        "import sys, json",
+        `sys.path.insert(0, ${JSON.stringify(path.join(tmpDir, ".phronia", "scripts"))})`,
+        "from common.workflow_phase import resolve_effective_platform",
+        "result = {",
+        "  'dsh_default': resolve_effective_platform('dsh', {}),",
+        "  'dsh_auto': resolve_effective_platform('dsh', {'platforms': {'dsh': {'dispatch_mode': 'auto'}}}),",
+        "  'dsh_subagent': resolve_effective_platform('dsh', {'platforms': {'dsh': {'dispatch_mode': 'sub-agent'}}}),",
+        "  'dsh_inline': resolve_effective_platform('dsh', {'platforms': {'dsh': {'dispatch_mode': 'inline'}}}),",
+        "  'dsh_invalid': resolve_effective_platform('dsh', {'platforms': {'dsh': {'dispatch_mode': 'bogus'}}}),",
+        "  'dsh_invalid_config': resolve_effective_platform('dsh', {'platforms': {'dsh': True}}),",
+        "  'codex_ignores_dsh': resolve_effective_platform('codex', {'platforms': {'dsh': {'dispatch_mode': 'inline'}}}),",
+        "}",
+        "print(json.dumps(result))",
+      ].join("\n"),
+    );
+    const output = execSync(`${pythonCmd} ${JSON.stringify(probePath)}`, {
+      cwd: tmpDir,
+      encoding: "utf-8",
+    });
+    const result = JSON.parse(
+      output
+        .split("\n")
+        .filter((l) => l.startsWith("{"))
+        .pop() ?? "{}",
+    ) as Record<string, string>;
+    expect(result.dsh_default).toBe("dsh-sub-agent");
+    expect(result.dsh_auto).toBe("dsh-sub-agent");
+    expect(result.dsh_subagent).toBe("dsh-sub-agent");
+    expect(result.dsh_inline).toBe("dsh-inline");
+    // Invalid dsh modes fall back to the native sub-agent baseline.
+    expect(result.dsh_invalid).toBe("dsh-sub-agent");
+    expect(result.dsh_invalid_config).toBe("dsh-sub-agent");
+    // dsh.dispatch_mode does not affect Codex.
+    expect(result.codex_ignores_dsh).toBe("codex-sub-agent");
   });
 
   it("[issue-codex-dispatch-mode] codex hook injects <codex-mode> banner reflecting dispatch_mode", () => {

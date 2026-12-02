@@ -156,45 +156,92 @@ _PLATFORM_MARKER_LABELS: dict[str, str] = {
     "claude": "Claude Code",
     "kimi": "Kimi Code",
     "omp": "Oh My Pi",
+    # Retained for product-label blocks. Dispatch routing for dsh bypasses
+    # this table and resolves to `dsh-sub-agent` / `dsh-inline` below.
     "dsh": "DeepSeek Harness",
 }
 
+# Platforms whose dispatch path is split into a native sub-agent mode and an
+# inline fallback. The tuple is (fallback mode for malformed values, whether
+# the config section is nested under `platforms:`). Codex reads the top-level
+# `codex.dispatch_mode`; dsh reads `platforms.dsh.dispatch_mode`.
+_SUBAGENT_DISPATCH_PLATFORMS: dict[str, tuple[str, bool]] = {
+    "codex": ("inline", False),
+    "dsh": ("auto", True),
+}
+
+
+def _resolve_dispatch_mode(
+    platform: str,
+    config: dict,
+    invalid_fallback: str,
+    *,
+    nested: bool = False,
+) -> str:
+    """Resolve ``auto | sub-agent | inline`` for a dispatch-capable platform.
+
+    ``auto`` is the default and ``sub-agent`` is a backwards-compatible alias;
+    both mean native sub-agent dispatch. ``inline`` keeps the work in the main
+    session. Malformed or unknown values fall back to ``invalid_fallback``
+    without raising. The CLI-facing parser in ``common/config.py`` owns the
+    warning for invalid values; this renderer can run in normal output flows.
+    """
+    if not isinstance(config, dict):
+        return invalid_fallback
+    if nested:
+        platforms = config.get("platforms")
+        if platforms is not None and not isinstance(platforms, dict):
+            return invalid_fallback
+        section = platforms.get(platform) if isinstance(platforms, dict) else None
+    else:
+        section = config.get(platform)
+    if section is None:
+        return "auto"
+    if not isinstance(section, dict):
+        return invalid_fallback
+    raw = section.get("dispatch_mode", "auto")
+    mode = str(raw).strip().lower()
+    if mode == "inline":
+        return "inline"
+    if mode in ("auto", "sub-agent"):
+        return "auto"
+    return invalid_fallback
+
 
 def resolve_effective_platform(platform: str, config: dict) -> str:
-    """Map ``codex`` to a dispatch-mode-namespaced virtual platform name.
+    """Map a platform id to its dispatch-mode-namespaced virtual name.
 
-    When ``--platform codex`` is passed, return ``"codex-sub-agent"`` by
-    default or ``"codex-inline"`` when explicitly configured in
-    ``.phronia/config.yaml``. ``sub-agent`` remains an alias for ``auto``.
+    Codex and dsh both support a native sub-agent path with an inline
+    fallback. ``resolve_effective_platform("codex", ...)`` returns
+    ``"codex-sub-agent"`` by default or ``"codex-inline"`` when explicitly
+    configured; dsh returns ``"dsh-sub-agent"`` / ``"dsh-inline"`` under the
+    same rules. ``sub-agent`` remains an alias for ``auto``.
     ``filter_platform`` then surfaces blocks whose marker lists include the
-    namespaced name (e.g. ``[codex-sub-agent, ...]`` or ``[codex-inline, Kilo,
-    Antigravity, Devin]``).
+    namespaced name.
 
-    Native Codex context injection supports the ``auto`` default. Invalid
-    explicit values fall back to ``inline`` safely; this renderer deliberately
-    does not warn because it can run in normal CLI output flows.
+    Invalid explicit values fall back per platform (codex to inline, dsh to
+    auto) rather than crashing. This renderer deliberately does not warn
+    because it can run in normal CLI output flows; the CLI-facing parsers do.
 
-    Platforms whose marker label differs from their id resolve through
+    Other platforms whose marker label differs from their id resolve through
     ``_PLATFORM_MARKER_LABELS``. Everything else is returned unchanged.
     """
-    label = _PLATFORM_MARKER_LABELS.get(platform.strip().lower())
+    platform_id = platform.strip().lower()
+    if platform_id in _SUBAGENT_DISPATCH_PLATFORMS:
+        invalid_fallback, nested = _SUBAGENT_DISPATCH_PLATFORMS[platform_id]
+        mode = _resolve_dispatch_mode(
+            platform_id,
+            config,
+            invalid_fallback,
+            nested=nested,
+        )
+        return (
+            f"{platform_id}-sub-agent" if mode == "auto" else f"{platform_id}-inline"
+        )
+
+    label = _PLATFORM_MARKER_LABELS.get(platform_id)
     if label:
         return label
-    if platform == "codex":
-        mode = "auto"
-        codex_cfg = config.get("codex") if isinstance(config, dict) else None
-        if codex_cfg is not None:
-            if not isinstance(codex_cfg, dict):
-                mode = "inline"
-            else:
-                cfg_mode = str(codex_cfg.get("dispatch_mode", mode)).strip().lower()
-                if cfg_mode == "inline":
-                    mode = "inline"
-                elif cfg_mode in ("auto", "sub-agent"):
-                    mode = "auto"
-                else:
-                    mode = "inline"
-        return "codex-sub-agent" if mode == "auto" else "codex-inline"
     return platform
 
 

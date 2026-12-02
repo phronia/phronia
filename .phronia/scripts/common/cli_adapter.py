@@ -23,6 +23,7 @@ Supported platforms:
 - omp: Oh My Pi
 - grok: Grok Build (pull-based skills/agents; no hook context injection)
 - kimi: Kimi Code (pull-based skills; commands delivered as skills; no hook context injection)
+- dsh: DeepSeek Harness (pull-based skills + native sub-agent roles)
 
 Usage:
     from common.cli_adapter import CLIAdapter
@@ -61,6 +62,7 @@ Platform = Literal[
     "omp",
     "grok",
     "kimi",
+    "dsh",
 ]
 
 
@@ -143,6 +145,8 @@ class CLIAdapter:
             return ".grok"
         elif self.platform == "kimi":
             return ".kimi-code"
+        elif self.platform == "dsh":
+            return ".dsh"
         else:
             return ".claude"
 
@@ -170,6 +174,18 @@ class CLIAdapter:
         mapped_name = self.get_agent_name(agent)
         if self.platform == "codex":
             return self.get_config_dir(project_root) / "agents" / f"{mapped_name}.toml"
+        if self.platform == "dsh":
+            # dsh roles are child-only skills dispatched by the in-session
+            # sub-agent; there is no `--agent <id>` CLI surface. Accept
+            # `implement`, `phronia-implement`, and `phronia-agent-implement`
+            # as the same role without stacking prefixes.
+            role = mapped_name.removeprefix("phronia-").removeprefix("agent-")
+            return (
+                self.get_config_dir(project_root)
+                / "skills"
+                / f"phronia-agent-{role}"
+                / "SKILL.md"
+            )
         return self.get_config_dir(project_root) / "agents" / f"{mapped_name}.md"
 
     def get_commands_path(self, project_root: Path, *parts: str) -> Path:
@@ -214,6 +230,18 @@ class CLIAdapter:
 
         # Kimi: commands are skills under .kimi-code/skills/phronia-<name>/SKILL.md
         if self.platform == "kimi":
+            skills_dir = self.get_config_dir(project_root) / "skills"
+            if not parts:
+                return skills_dir
+            if len(parts) >= 2 and parts[0] in ("phronia", "trellis"):
+                filename = parts[-1]
+                if filename.endswith(".md"):
+                    filename = filename[:-3]
+                return skills_dir / f"phronia-{filename}" / "SKILL.md"
+            return skills_dir / Path(*parts)
+
+        # dsh: commands are skills under .dsh/skills/phronia-<name>/SKILL.md
+        if self.platform == "dsh":
             skills_dir = self.get_config_dir(project_root) / "skills"
             if not parts:
                 return skills_dir
@@ -311,6 +339,8 @@ class CLIAdapter:
             return f"{self.config_dir_name}/commands/phronia-{name}.md"
         elif self.platform == "kimi":
             return f".kimi-code/skills/phronia-{name}/SKILL.md"
+        elif self.platform == "dsh":
+            return f".dsh/skills/phronia-{name}/SKILL.md"
         else:
             return f"{self.config_dir_name}/commands/phronia/{name}.md"
 
@@ -355,6 +385,8 @@ class CLIAdapter:
         elif self.platform == "grok":
             return {}
         elif self.platform == "kimi":
+            return {}
+        elif self.platform == "dsh":
             return {}
         else:
             return {"CLAUDE_NON_INTERACTIVE": "1"}
@@ -456,6 +488,10 @@ class CLIAdapter:
             # Headless single-prompt with auto-approval; sub-agents are the
             # built-in coder/explore/plan agents dispatched in-session.
             cmd = ["kimi", "-p", prompt, "--yolo"]
+        elif self.platform == "dsh":
+            # Headless profile; roles are loaded by the in-session sub-agent,
+            # so there is no CLI agent id or permission flag.
+            cmd = ["dsh", "--profile", "headless", prompt]
 
         else:  # claude
             cmd = ["claude", "-p"]
@@ -534,6 +570,8 @@ class CLIAdapter:
             return ["grok", "-c"]
         elif self.platform == "kimi":
             return ["kimi", "--session", session_id]
+        elif self.platform == "dsh":
+            return ["dsh", "--profile", "tui", "--resume", session_id]
         else:
             return ["claude", "--resume", session_id]
 
@@ -616,6 +654,8 @@ class CLIAdapter:
             return "grok"
         elif self.platform == "kimi":
             return "kimi"
+        elif self.platform == "dsh":
+            return "dsh"
         else:
             return "claude"
 
@@ -634,6 +674,7 @@ class CLIAdapter:
             "pi",
             "grok",
             "kimi",
+            "dsh",
         )
 
     @property
@@ -723,9 +764,10 @@ def get_cli_adapter(platform: str = "claude") -> CLIAdapter:
         "omp",
         "grok",
         "kimi",
+        "dsh",
     ):
         raise ValueError(
-            f"Unsupported platform: {platform} (must be 'claude', 'opencode', 'cursor', 'iflow', 'codex', 'kilo', 'kiro', 'gemini', 'antigravity', 'devin', 'qoder', 'codebuddy', 'copilot', 'droid', 'pi', 'trae', 'omp', 'grok', or 'kimi')"
+            f"Unsupported platform: {platform} (must be 'claude', 'opencode', 'cursor', 'iflow', 'codex', 'kilo', 'kiro', 'gemini', 'antigravity', 'devin', 'qoder', 'codebuddy', 'copilot', 'droid', 'pi', 'trae', 'omp', 'grok', 'kimi', or 'dsh')"
         )
 
     return CLIAdapter(platform=platform)  # type: ignore
@@ -752,6 +794,7 @@ _ALL_PLATFORM_CONFIG_DIRS = (
     ".omp",
     ".grok",
     ".kimi-code",
+    ".dsh",
 )
 """Platform-specific config directory names used by detect_platform exclusion
 checks. `.agents/skills/` is NOT listed here: it is a shared cross-platform
@@ -789,13 +832,14 @@ def detect_platform(project_root: Path) -> Platform:
     14. .factory directory exists → droid
     15. .pi directory exists → pi
     16. .trae directory exists → trae
-    17. Default → claude
+    17. .dsh directory exists → dsh
+    18. Default → claude
 
     Args:
         project_root: Project root directory
 
     Returns:
-        Detected platform ('claude', 'opencode', 'cursor', 'iflow', 'codex', 'kilo', 'kiro', 'gemini', 'antigravity', 'devin', 'qoder', 'codebuddy', 'copilot', 'droid', 'pi', 'trae', or default 'claude')
+        Detected platform ('claude', 'opencode', 'cursor', 'iflow', 'codex', 'kilo', 'kiro', 'gemini', 'antigravity', 'devin', 'qoder', 'codebuddy', 'copilot', 'droid', 'pi', 'trae', 'dsh', or default 'claude')
     """
     import os
 
@@ -824,6 +868,7 @@ def detect_platform(project_root: Path) -> Platform:
         "omp",
         "grok",
         "kimi",
+        "dsh",
     ):
         return env_platform  # type: ignore
 
@@ -915,6 +960,11 @@ def detect_platform(project_root: Path) -> Platform:
     # Check for .kimi-code directory (Kimi Code-specific)
     if (project_root / ".kimi-code").is_dir():
         return "kimi"
+
+    # Check for .dsh directory (DeepSeek Harness-specific). Phronia writes
+    # `.dsh/DSH.md` and `.dsh/skills/`, so the dir is a reliable signal.
+    if (project_root / ".dsh").is_dir():
+        return "dsh"
 
     # Fallback: checkout only has the Codex shared-skills layer
     # (.agents/skills/phronia-* dirs) and no explicit platform config dir.

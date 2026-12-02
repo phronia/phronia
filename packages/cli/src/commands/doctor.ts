@@ -171,6 +171,7 @@ const FEATURES: readonly FeatureId[] = [
   "task.dispatchAdmission",
   "crossRepo.task",
   "rules.gate",
+  "coordinator.mode",
 ];
 
 export interface DoctorOptions {

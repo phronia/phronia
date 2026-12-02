@@ -8,20 +8,34 @@
  *   `phronia-finish-work`, loaded by the dsh agent through its skill-loader
  *   tool) live under `.dsh/skills/<name>/SKILL.md` — dsh's own highest-rank
  *   project skill root.
+ * - Child-only role skills (`phronia-agent-{implement,check,research}`) live
+ *   under the same `.dsh/skills/` root, rendered with the `user-invocable:
+ *   false` frontmatter and a recursion guard. Implement/check carry the shared
+ *   pull-based prelude; research keeps its standalone persistence protocol.
  * - Operator guide `.dsh/DSH.md`.
  *
  * dsh has no shipped session-start hook, so `phronia-start` is kept as a
- * user-invocable skill. dsh ships no project-level sub-agent definition
- * surface, so no phronia-implement / phronia-check / phronia-research agent
- * prompts are written; implement/check/research run inline through the
- * workflow skills.
+ * user-invocable skill. dsh dispatches roles as native sub-agents; the role
+ * skill is loaded by the child, not by a CLI agent id.
  */
 
-import { createTemplateReader } from "../template-utils.js";
+import { createTemplateReader, type AgentTemplate } from "../template-utils.js";
 
-const { readTemplate } = createTemplateReader(import.meta.url, "templates/dsh");
+const { readTemplate, listMdAgents } = createTemplateReader(
+  import.meta.url,
+  "templates/dsh",
+);
 
 /** Operator guide copied to `.dsh/DSH.md`. */
 export function getDshGuide(): string {
   return readTemplate("DSH.md");
+}
+
+/**
+ * Child-only role prompts (`phronia-implement` / `phronia-check` /
+ * `phronia-research` template files). The rendered skill name adds the
+ * `agent-` segment: `phronia-agent-<role>`.
+ */
+export function getAllAgents(): AgentTemplate[] {
+  return listMdAgents();
 }

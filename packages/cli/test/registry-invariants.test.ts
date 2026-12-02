@@ -347,5 +347,28 @@ describe("every platform resolves to a marker label workflow.md uses", () => {
   });
 });
 
+describe("dsh dispatch routing markers", () => {
+  it("routes dsh through dsh-sub-agent/dsh-inline, not the product label", async () => {
+    const fs = await import("node:fs");
+    const { dirname, join } = await import("node:path");
+    const { fileURLToPath } = await import("node:url");
+    const testDir = dirname(fileURLToPath(import.meta.url));
+    const workflow = fs.readFileSync(
+      join(testDir, "..", "src", "templates", "workflow", "workflow.md"),
+      "utf-8",
+    );
+
+    expect(workflow).toContain("[dsh-sub-agent]");
+    expect(workflow).toContain(
+      "[codex-inline, dsh-inline, Kilo, Antigravity, Devin]",
+    );
+    // No dispatch marker block routes through the product label.
+    expect(workflow).not.toContain("DeepSeek Harness]");
+    expect(workflow).toContain("phronia-agent-implement");
+    expect(workflow).toContain("phronia-agent-check");
+    expect(workflow).toContain("phronia-agent-research");
+  });
+});
+
 // Roundtrip and derived-helper tests are in configurators/index.test.ts
 // This file focuses on internal consistency invariants only

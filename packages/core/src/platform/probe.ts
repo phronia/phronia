@@ -28,6 +28,7 @@ export const PROBE_COMMANDS: Partial<
   gemini: { command: "gemini", args: ["--version"] },
   kiro: { command: "kiro-cli", args: ["--version"] },
   droid: { command: "droid", args: ["--version"] },
+  dsh: { command: "dsh", args: ["--version"] },
 };
 
 export function defaultCommandRunner(
