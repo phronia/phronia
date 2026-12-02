@@ -9,6 +9,8 @@ import {
   handleDshInit,
   installDshPlugin,
   runDshStatusCommand,
+  uninstallDshPlugin,
+  updateDshPlugin,
   type DshRunner,
 } from "../../src/commands/dsh.js";
 
@@ -49,6 +51,13 @@ function fakeRunner(options: FakeRunnerOptions = {}): {
         return { status: 1, stdout: "", stderr: "install failed" };
       }
       installed = true;
+      return { status: 0, stdout: "ok", stderr: "" };
+    }
+    if (args[0] === "plugin" && args[3] === "remove") {
+      if (options.failAction) {
+        return { status: 1, stdout: "", stderr: "uninstall failed" };
+      }
+      installed = false;
       return { status: 0, stdout: "ok", stderr: "" };
     }
     return { status: 0, stdout: "", stderr: "" };
@@ -216,6 +225,95 @@ describe("phronia dsh install", () => {
     });
     expect(result.ok).toBe(false);
     expect(err.mock.calls[0][0]).toContain("dsh is not available");
+  });
+});
+
+describe("phronia dsh update and uninstall", () => {
+  let root: string;
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "phronia-dsh-lifecycle-"));
+    fs.mkdirSync(path.join(root, ".phronia"), { recursive: true });
+  });
+
+  afterEach(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("updates each profile and verifies it stays installed", () => {
+    const fake = fakeRunner({ installed: true });
+    const result = updateDshPlugin({
+      cwd: root,
+      profiles: ["web", "headless"],
+      runner: fake.runner,
+      out: vi.fn(),
+    });
+    expect(result.ok).toBe(true);
+    expect(result.actions).toEqual([
+      { profile: "web", action: "update", ok: true },
+      { profile: "headless", action: "update", ok: true },
+    ]);
+    const actions = fake.calls
+      .filter((call) => call.args[0] === "plugin")
+      .map((call) => call.args[3])
+      .filter((action) => action === "update");
+    expect(actions).toEqual(["update", "update"]);
+    expect(fake.installed()).toBe(true);
+  });
+
+  it("removes from each profile and verifies it is gone", () => {
+    const fake = fakeRunner({ installed: true });
+    const result = uninstallDshPlugin({
+      cwd: root,
+      profiles: ["web"],
+      runner: fake.runner,
+      out: vi.fn(),
+    });
+    expect(result.ok).toBe(true);
+    expect(result.actions).toEqual([
+      { profile: "web", action: "remove", ok: true },
+    ]);
+    expect(fake.installed()).toBe(false);
+  });
+
+  it("supports --dry-run without spawning a profile action", () => {
+    const fake = fakeRunner({ installed: true });
+    const result = uninstallDshPlugin({
+      cwd: root,
+      profiles: ["web"],
+      dryRun: true,
+      runner: fake.runner,
+      out: vi.fn(),
+    });
+    expect(result.ok).toBe(true);
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("requires a profile and reports a failed removal", () => {
+    const err = vi.fn();
+    const noProfile = uninstallDshPlugin({
+      cwd: root,
+      profiles: [],
+      runner: fakeRunner().runner,
+      err,
+    });
+    expect(noProfile.ok).toBe(false);
+    expect(err).toHaveBeenCalledWith("Error: at least one --profile is required.");
+
+    const failed = uninstallDshPlugin({
+      cwd: root,
+      profiles: ["web"],
+      runner: fakeRunner({ installed: true, failAction: true }).runner,
+      out: vi.fn(),
+      err,
+    });
+    expect(failed.ok).toBe(false);
+    expect(failed.actions[0]).toMatchObject({
+      profile: "web",
+      action: "remove",
+      ok: false,
+      error: "uninstall failed",
+    });
   });
 });
 

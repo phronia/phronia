@@ -6,14 +6,16 @@
 
 ## Overview
 
-Trellis publishes two npm packages from one git tag:
+Trellis publishes three npm packages from one git tag:
 
 | Package | Role | Published by |
 |---|---|---|
 | `@mindfoldhq/trellis` | User-facing CLI | GitHub Actions only |
 | `@mindfoldhq/trellis-core` | Programmatic core APIs used by the CLI and external integrations | GitHub Actions only |
+| `@phronia/dsh` (`packages/dsh-plugin`) | Profile-scoped DeepSeek Harness host plugin | GitHub Actions only |
 
-The package pair is version-locked. Every published version must exist for both packages with the exact same version and npm dist-tag.
+The package set is version-locked. Every published version must exist for all
+three packages with the exact same version and npm dist-tag.
 
 ---
 
@@ -30,13 +32,14 @@ If a CI publish looks partial or inconsistent:
    ```bash
    npm view @mindfoldhq/trellis@<version> version dist-tags --json --registry=https://registry.npmjs.org/
    npm view @mindfoldhq/trellis-core@<version> version dist-tags --json --registry=https://registry.npmjs.org/
+   npm view @phronia/dsh@<version> version dist-tags --json --registry=https://registry.npmjs.org/
    ```
 3. Fix the workflow or release scripts.
 4. Re-run the CI path or move the tag after the fix when the same version is still the intended release artifact.
 
 Do not compensate by publishing one missing package locally. That creates a release artifact without CI provenance and hides the workflow failure from the next release.
 
-The publish workflow must verify both packages after publish with:
+The publish workflow must verify all three packages after publish with:
 
 ```bash
 node packages/cli/scripts/release-preflight.js verify-npm --package all
@@ -48,12 +51,13 @@ node packages/cli/scripts/release-preflight.js verify-npm --package all
 
 | Invariant | Rule |
 |---|---|
-| Shared version | `packages/cli/package.json` and `packages/core/package.json` must have the same `version`. |
-| dsh plugin version | `packages/dsh-plugin/package.json` (`@phronia/dsh`) carries the same version as core and cli. Phase 1 adds the package and OMV version target; `release-preflight` enforces all three in the Phase 3 lockstep work. |
-| Shared tag | Git tag `v<version>` must match both package versions. |
+| Shared version | `packages/cli/package.json`, `packages/core/package.json`, and `packages/dsh-plugin/package.json` must have the same `version`. |
+| dsh plugin version | `packages/dsh-plugin/package.json` (`@phronia/dsh`) carries the same version as core and cli; `.omv/targets.toml` includes the `dsh-package-version` target. |
+| Shared tag | Git tag `v<version>` must match all three package versions. |
 | Shared npm dist-tag | `beta` for `-beta.N`, `rc` for `-rc.N`, `alpha` for `-alpha.N`, `latest` for GA. |
 | Source dependency | CLI source depends on core with `workspace:*`. |
 | Packed dependency | Published CLI package must depend on `@mindfoldhq/trellis-core` with the exact release version. |
+| Packed dsh artifact | `@phronia/dsh` tarball ships `lib/` and `cordis.patch.yml`; `engines.dsh` equals the union of the core dsh adapter ranges; no runtime deps or unresolved `workspace:` peers. |
 
 `packages/cli/scripts/release-preflight.js` is the source of truth for these checks.
 
@@ -62,6 +66,7 @@ Required gates:
 ```bash
 node packages/cli/scripts/release-preflight.js check-versions
 node packages/cli/scripts/release-preflight.js verify-packed-cli
+node packages/cli/scripts/release-preflight.js verify-packed-dsh
 node packages/cli/scripts/release-preflight.js publish-plan
 ```
 
@@ -223,12 +228,12 @@ pnpm release:promote
 3. core tests
 4. CLI tests
 5. pre-release commit excluding `docs-site`, `marketplace`, and `.trellis`
-6. `bump-versions.js <type>` to update both package versions together
+6. `bump-versions.js <type>` to update all three package versions together
 7. `release-preflight check-versions`
 8. version commit with the version string as the commit message
 9. git tag `v<version>`
 10. push branch and tags
-11. GitHub Actions publish workflow builds, tests, packs, publishes, and verifies both packages
+11. GitHub Actions publish workflow builds, tests, packs, publishes, and verifies all three packages
 
 The release script does not publish locally. The pushed tag is what starts official npm publication.
 
@@ -246,12 +251,14 @@ Required order:
 4. `pnpm test`
 5. `pnpm build`
 6. `release-preflight verify-packed-cli`
-7. `release-preflight publish-plan --github`
-8. publish `@mindfoldhq/trellis-core` if missing
-9. publish `@mindfoldhq/trellis` if missing
-10. `release-preflight verify-npm --package all`
+7. `release-preflight verify-packed-dsh`
+8. `release-preflight publish-plan --github`
+9. publish `@mindfoldhq/trellis-core` if missing
+10. publish `@mindfoldhq/trellis` if missing
+11. publish `@phronia/dsh` if missing
+12. `release-preflight verify-npm --package all`
 
-Core publishes first because the CLI package depends on the exact core version in the packed artifact.
+Core publishes first because the CLI package depends on the exact core version in the packed artifact. The dsh plugin publishes last because it is host-side only and depends on neither at runtime.
 
 ---
 
@@ -314,6 +321,7 @@ git -C "$tmpdir" init -q
 - [ ] Submodule commits are pushed before main repo pointer commits.
 - [ ] `node packages/cli/scripts/release-preflight.js check-versions` passes.
 - [ ] `node packages/cli/scripts/release-preflight.js verify-packed-cli` passes.
+- [ ] `node packages/cli/scripts/release-preflight.js verify-packed-dsh` passes (dsh `lib/` + `cordis.patch.yml`, `engines.dsh` matches the adapter union).
 - [ ] Release-claimed bundled assets are verified in `npm pack --dry-run --json` and a fresh temp-directory `trellis init` / `trellis update --dry-run` smoke test.
 - [ ] `pnpm lint && pnpm typecheck && pnpm test` pass or the blocker is recorded.
 - [ ] Breaking releases include `migrationGuide` and `aiInstructions` in the manifest.

@@ -1,0 +1,3 @@
+# Demo design
+
+Contract fixture.

@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "event": "user-prompt",
+  "platform": {
+    "id": "dsh",
+    "adapterId": "dsh@v2"
+  },
+  "projectRoot": "<PROJECT_ROOT>",
+  "input": {
+    "session_id": "demo",
+    "step": 2,
+    "prompt": "Continue the task."
+  }
+}

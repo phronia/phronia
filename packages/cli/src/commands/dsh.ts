@@ -97,11 +97,8 @@ export function installDshPlugin(options: DshInstallOptions): DshInstallResult {
   const out = options.out ?? ((line: string) => process.stdout.write(`${line}\n`));
   const err = options.err ?? ((line: string) => process.stderr.write(`${line}\n`));
   const runner = options.runner ?? defaultDshRunner;
-  const profiles = [...new Set(options.profiles.map((profile) => profile.trim()))].filter(
-    (profile) => profile.length > 0,
-  );
-  if (profiles.length === 0) {
-    err("Error: at least one --profile is required.");
+  const profiles = normalizeProfiles(options.profiles, err);
+  if (!profiles) {
     return { ok: false, actions: [] };
   }
 
@@ -175,6 +172,120 @@ export function installDshPlugin(options: DshInstallOptions): DshInstallResult {
     out(`Then run: phronia dsh status`);
   }
   return { ok, actions };
+}
+
+export interface DshLifecycleOptions {
+  cwd: string;
+  profiles: readonly string[];
+  dryRun?: boolean;
+  runner?: DshRunner;
+  out?: (line: string) => void;
+  err?: (line: string) => void;
+}
+
+export interface DshLifecycleAction {
+  profile: string;
+  action: "update" | "remove";
+  ok: boolean;
+  error?: string;
+}
+
+export interface DshLifecycleResult {
+  ok: boolean;
+  actions: DshLifecycleAction[];
+}
+
+/**
+ * Shared update/uninstall path.
+ *
+ * `install` is deliberately separate: it chooses add vs update from the
+ * host list. These two commands are explicit lifecycle operations, and they
+ * verify the host list afterwards the same way install does.
+ */
+function runDshLifecycle(
+  action: "update" | "remove",
+  options: DshLifecycleOptions,
+): DshLifecycleResult {
+  const out = options.out ?? ((line: string) => process.stdout.write(`${line}\n`));
+  const err = options.err ?? ((line: string) => process.stderr.write(`${line}\n`));
+  const runner = options.runner ?? defaultDshRunner;
+  const profiles = normalizeProfiles(options.profiles, err);
+  if (!profiles) {
+    return { ok: false, actions: [] };
+  }
+
+  if (options.dryRun) {
+    for (const profile of profiles) {
+      out(
+        `would run: dsh plugin --profile ${profile} ${action} ${DSH_PLUGIN_PACKAGE}`,
+      );
+    }
+    out("Dry run: no profile was modified.");
+    return {
+      ok: true,
+      actions: profiles.map((profile) => ({ profile, action, ok: true })),
+    };
+  }
+
+  const binary = resolveDshBinary();
+  const probe = runner(binary, ["--version"], { cwd: options.cwd, timeoutMs: 5_000 });
+  if (probe.error) {
+    err(
+      `Error: dsh is not available (${probe.error}). Install dsh or set DSH_BIN.`,
+    );
+    return { ok: false, actions: [] };
+  }
+
+  const actions: DshLifecycleAction[] = [];
+  for (const profile of profiles) {
+    const before = queryInstalled(binary, profile, options.cwd, runner);
+    const args = ["plugin", "--profile", profile, action, DSH_PLUGIN_PACKAGE];
+    out(`$ ${binary} ${args.join(" ")}`);
+    const result = runner(binary, args, { cwd: options.cwd });
+    if (result.status !== 0 || result.error) {
+      const detail =
+        result.error ??
+        firstNonEmptyLine(result.stderr) ??
+        `exit code ${String(result.status)}`;
+      actions.push({ profile, action, ok: false, error: detail });
+      err(`Error: profile ${profile}: ${detail}`);
+      continue;
+    }
+    if (before.supported) {
+      const after = queryInstalled(binary, profile, options.cwd, runner);
+      const expected = action === "remove" ? false : true;
+      if (after.supported && after.installed !== expected) {
+        const error =
+          action === "remove"
+            ? "plugin still listed after uninstall"
+            : "plugin not listed after update";
+        actions.push({ profile, action, ok: false, error });
+        err(`Error: profile ${profile}: ${error}.`);
+        continue;
+      }
+    }
+    actions.push({ profile, action, ok: true });
+    out(
+      `✓ ${DSH_PLUGIN_PACKAGE} ${action === "remove" ? "removed from" : "updated in"} profile ${profile}`,
+    );
+  }
+
+  const ok = actions.every((entry) => entry.ok);
+  if (ok) {
+    out("");
+    out("Restart dsh for the profile changes to load.");
+  }
+  return { ok, actions };
+}
+
+export function updateDshPlugin(options: DshLifecycleOptions): DshLifecycleResult {
+  return runDshLifecycle("update", options);
+}
+
+export function uninstallDshPlugin(
+  options: DshLifecycleOptions,
+): DshLifecycleResult {
+  return runDshLifecycle("remove", options);
 }
 
 export interface DshStatusOptions {
@@ -322,6 +433,16 @@ export function runDshInstallCommand(options: DshInstallOptions): number {
   return result.ok ? 0 : 1;
 }
 
+export function runDshUpdateCommand(options: DshLifecycleOptions): number {
+  const result = updateDshPlugin(options);
+  return result.ok ? 0 : 1;
+}
+
+export function runDshUninstallCommand(options: DshLifecycleOptions): number {
+  const result = uninstallDshPlugin(options);
+  return result.ok ? 0 : 1;
+}
+
 export interface DshInitOptions {
   cwd: string;
   tools: readonly string[];
@@ -416,6 +537,20 @@ function queryInstalled(
 function resolveDshBinary(env: NodeJS.ProcessEnv = process.env): string {
   const explicit = env.DSH_BIN?.trim();
   return explicit && explicit.length > 0 ? explicit : "dsh";
+}
+
+function normalizeProfiles(
+  profiles: readonly string[],
+  err: (line: string) => void,
+): string[] | null {
+  const normalized = [...new Set(profiles.map((profile) => profile.trim()))].filter(
+    (profile) => profile.length > 0,
+  );
+  if (normalized.length === 0) {
+    err("Error: at least one --profile is required.");
+    return null;
+  }
+  return normalized;
 }
 
 function evidenceReport(

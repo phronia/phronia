@@ -1,0 +1,14 @@
+{
+  "platform": "dsh",
+  "adapterId": "dsh@v1",
+  "event": "pre-shell",
+  "harnessVersion": "0.1.0-rc.6",
+  "recordedAt": "2026-12-02T00:00:00Z",
+  "source": "synthetic",
+  "redactionVersion": 1,
+  "payloadKeys": [
+    "command",
+    "session_id"
+  ],
+  "notes": "Shape-only fixture for the dsh@v1 pre-shell request shape."
+}

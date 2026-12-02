@@ -1,0 +1,4 @@
+{
+  "session_id": "demo",
+  "command": "python3 .phronia/scripts/task.py current"
+}

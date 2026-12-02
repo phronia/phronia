@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "event": "session-start",
+  "platform": {
+    "id": "dsh",
+    "adapterId": "dsh@v1"
+  },
+  "projectRoot": "<PROJECT_ROOT>",
+  "input": {
+    "session_id": "demo",
+    "step": 0
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "event": "subagent-spawn",
+  "platform": {
+    "id": "dsh",
+    "adapterId": "dsh@v1"
+  },
+  "projectRoot": "<PROJECT_ROOT>",
+  "input": {
+    "session_id": "demo",
+    "subagent_type": "phronia-implement",
+    "prompt": "Active task: .phronia/tasks/demo-task\n\nImplement the fixture task."
+  }
+}

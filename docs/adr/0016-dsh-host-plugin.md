@@ -114,6 +114,25 @@ runtime-evidence overlay.
   `phronia_wait` registers whenever `tools.register` and the event bus exist;
   `subagents` is only needed for name resolution, and without it a name is
   rejected with a reason while a session id still works.
+- Phase 3 hardens and releases the same design:
+  - Both `dsh@v1` and `dsh@v2` replay `session-start`, `user-prompt`,
+    `subagent-spawn`, and `pre-shell` fixtures under
+    `packages/testing/fixtures/contract/`. A version outside the shard ranges
+    is `unsupported`; an evidence adapter mismatch is `schema-drift`.
+  - `packages/dsh-plugin/package.json` `engines.dsh` is asserted equal to the
+    union of the core adapter ranges.
+  - The background mapping is the data table `DSH_BACKGROUND_MATRIX`; an
+    unlisted version is `unknown`.
+  - `DSH_E2E=1 pnpm --filter @phronia/dsh test:e2e` is a gated, honest
+    real-host harness: temp `DSH_HOME`/profile, local `file:` install, scripted
+    headless session, and assertions over host evidence/transcripts. It skips
+    with a printed reason when `dsh` is absent and fails when
+    `DSH_E2E_REQUIRED=1`.
+  - `@phronia/dsh` is a third lockstep published package: release preflight,
+    bump, publish plan, and publish workflow all cover core, cli, and dsh.
+  - The ZCode → dsh migration keeps both projects, installs per profile,
+    verifies with `phronia doctor --platform dsh`, removes `.zcode` only when
+    ready, and rolls back by uninstalling the profile plugin.
 
 ## Consequences
 

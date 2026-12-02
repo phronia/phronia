@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "event": "pre-shell",
+  "platform": {
+    "id": "dsh",
+    "adapterId": "dsh@v2"
+  },
+  "projectRoot": "<PROJECT_ROOT>",
+  "input": {
+    "session_id": "demo",
+    "command": "python3 .phronia/scripts/task.py current"
+  }
+}

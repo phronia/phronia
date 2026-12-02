@@ -39,22 +39,25 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Verify version alignment (core, cli, git tag)
+      - name: Verify version alignment (core, cli, dsh, git tag)
         run: node packages/cli/scripts/release-preflight.js check-versions --require-tag
 
-      - name: Typecheck (core + cli)
+      - name: Typecheck (core + cli + dsh)
         run: pnpm typecheck
 
       # Build before test: integration tests spawn the real CLI via
       # bin/trellis.js, which imports dist/ and needs build output to exist.
-      - name: Build (core then cli)
+      - name: Build (core then cli then dsh)
         run: pnpm build
 
-      - name: Test (core + cli)
+      - name: Test (core + cli + dsh)
         run: pnpm test
 
       - name: Verify packed CLI pins core to exact version
         run: node packages/cli/scripts/release-preflight.js verify-packed-cli
+
+      - name: Verify packed dsh plugin ships lib + patch bundle
+        run: node packages/cli/scripts/release-preflight.js verify-packed-dsh
 
       - name: Compute publish plan
         id: plan
@@ -83,6 +86,18 @@ jobs:
       - name: Skip @phronia/cli (already on npm)
         if: steps.plan.outputs.cli_publish != 'true'
         run: echo "@phronia/cli@${{ steps.plan.outputs.version }} already published; skipping."
+
+      - name: Publish @phronia/dsh
+        if: steps.plan.outputs.dsh_publish == 'true'
+        run: pnpm publish --access public --no-git-checks --tag ${{ steps.plan.outputs.tag }}
+        working-directory: packages/dsh-plugin
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_CONFIG_PROVENANCE: "true"
+
+      - name: Skip @phronia/dsh (already on npm)
+        if: steps.plan.outputs.dsh_publish != 'true'
+        run: echo "@phronia/dsh@${{ steps.plan.outputs.version }} already published; skipping."
 
       - name: Verify published packages on public npm
         run: node packages/cli/scripts/release-preflight.js verify-npm --package all

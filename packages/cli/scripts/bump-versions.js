@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * Bump @phronia/cli and @phronia/core to the same next
+ * Bump @phronia/cli, @phronia/core, and @phronia/dsh to the same next
  * version. Replaces the per-package `pnpm version --no-git-tag-version`
- * calls in the release scripts so the two packages can never drift.
+ * calls in the release scripts so the published packages can never drift.
  *
  * Usage:
  *   node scripts/bump-versions.js <type>
@@ -25,6 +25,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "../../..");
 const CORE_PKG = path.join(REPO_ROOT, "packages/core/package.json");
 const CLI_PKG = path.join(REPO_ROOT, "packages/cli/package.json");
+const DSH_PKG = path.join(REPO_ROOT, "packages/dsh-plugin/package.json");
 
 const RED = "\x1b[31m";
 const GREEN = "\x1b[32m";
@@ -107,10 +108,15 @@ function main() {
 
   const core = readJSON(CORE_PKG);
   const cli = readJSON(CLI_PKG);
-  if (core.version !== cli.version) {
+  const dsh = readJSON(DSH_PKG);
+  if (
+    core.version !== cli.version ||
+    core.version !== dsh.version ||
+    cli.version !== dsh.version
+  ) {
     fail(
-      `Pre-bump version mismatch: core=${core.version} cli=${cli.version}.\n` +
-        `Reconcile them manually (edit both package.json files to the same value)\n` +
+      `Pre-bump version mismatch: core=${core.version} cli=${cli.version} dsh=${dsh.version}.\n` +
+        `Reconcile them manually (edit all package.json files to the same value)\n` +
         `before running release scripts again.`,
     );
   }
@@ -118,11 +124,13 @@ function main() {
   const next = computeNext(cli.version, type);
   core.version = next;
   cli.version = next;
+  dsh.version = next;
   writeJSON(CORE_PKG, core);
   writeJSON(CLI_PKG, cli);
+  writeJSON(DSH_PKG, dsh);
   // Human message to stderr so stdout stays a clean machine-readable value.
   process.stderr.write(
-    `${GREEN}ok${RESET} bumped @phronia/cli and @phronia/core (${type}) -> ${next}\n`,
+    `${GREEN}ok${RESET} bumped @phronia/cli, @phronia/core, and @phronia/dsh (${type}) -> ${next}\n`,
   );
   process.stdout.write(next + "\n");
 }

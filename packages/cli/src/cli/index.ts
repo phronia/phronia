@@ -15,6 +15,8 @@ import { runDoctorCommand, runZcodeDetectCommand } from "../commands/doctor.js";
 import {
   runDshInstallCommand,
   runDshStatusCommand,
+  runDshUninstallCommand,
+  runDshUpdateCommand,
 } from "../commands/dsh.js";
 import {
   runRulesCompile,
@@ -1275,6 +1277,44 @@ dshCommand
       profiles: (options.profile as string[]) ?? [],
       probe: options.probe !== false,
     });
+  });
+
+dshCommand
+  .command("update")
+  .description("Update @phronia/dsh in one or more dsh profiles")
+  .option(
+    "--profile <name>",
+    "dsh profile to update (repeatable)",
+    (value: string, previous: string[] = []) => [...previous, value],
+    [],
+  )
+  .option("--dry-run", "Print the commands without modifying a profile")
+  .action((options: Record<string, unknown>) => {
+    const exitCode = runDshUpdateCommand({
+      cwd,
+      profiles: (options.profile as string[]) ?? [],
+      dryRun: Boolean(options.dryRun),
+    });
+    if (exitCode !== 0) process.exitCode = exitCode;
+  });
+
+dshCommand
+  .command("uninstall")
+  .description("Remove @phronia/dsh from one or more dsh profiles")
+  .option(
+    "--profile <name>",
+    "dsh profile to uninstall from (repeatable)",
+    (value: string, previous: string[] = []) => [...previous, value],
+    [],
+  )
+  .option("--dry-run", "Print the commands without modifying a profile")
+  .action((options: Record<string, unknown>) => {
+    const exitCode = runDshUninstallCommand({
+      cwd,
+      profiles: (options.profile as string[]) ?? [],
+      dryRun: Boolean(options.dryRun),
+    });
+    if (exitCode !== 0) process.exitCode = exitCode;
   });
 
 

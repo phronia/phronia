@@ -1,0 +1,15 @@
+{
+  "platform": "dsh",
+  "adapterId": "dsh@v1",
+  "event": "subagent-spawn",
+  "harnessVersion": "0.1.0-rc.6",
+  "recordedAt": "2026-12-02T00:00:00Z",
+  "source": "synthetic",
+  "redactionVersion": 1,
+  "payloadKeys": [
+    "prompt",
+    "session_id",
+    "subagent_type"
+  ],
+  "notes": "Shape-only fixture for the dsh@v1 subagent-spawn request shape."
+}

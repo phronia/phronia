@@ -112,28 +112,69 @@ export function detectHarnessVersion(
 }
 
 /**
- * Whether the host exposes a native background sub-agent dispatch.
+ * Data-driven background-dispatch matrix.
+ *
+ * Each row declares a version window and the background mode it proves. The
+ * lookup walks the table; adding a verified host version is a data change, not
+ * a new branch. A version covered by no row fails closed to `unknown`, so the
+ * workflow dispatches foreground.
  *
  * - `0.1.x` and `0.2.0.x` ship `run_in_background` -> `supported`.
  * - `0.2.1-alpha.2` removed it; later 0.2.x releases use a different
  *   notification/yield path this plugin does not drive -> `foreground-only`.
- * - Unknown versions fail closed to `unknown`; the workflow then dispatches
- *   foreground.
  *
  * The removals are synced with `docs/research/dsh-host-surface.md`; no host
  * binary is probed here because the plugin cannot run `dsh --version`.
+ */
+export interface BackgroundMatrixRow {
+  readonly minMinor: number;
+  readonly maxMinorExclusive: number;
+  /** First patch in the minor that is foreground-only; absent = whole minor. */
+  readonly foregroundFromPatch?: number;
+  readonly background: SubagentBackground;
+}
+
+export const DSH_BACKGROUND_MATRIX: readonly BackgroundMatrixRow[] = [
+  {
+    minMinor: 1,
+    maxMinorExclusive: 2,
+    background: "supported",
+  },
+  {
+    minMinor: 2,
+    maxMinorExclusive: 3,
+    foregroundFromPatch: 1,
+    background: "supported",
+  },
+  {
+    minMinor: 2,
+    maxMinorExclusive: 3,
+    foregroundFromPatch: 1,
+    background: "foreground-only",
+  },
+];
+
+/**
+ * Resolve background support from the harness version using the matrix above.
+ * A version outside every row (including a non-zero major) is `unknown`.
  */
 export function subagentBackgroundForVersion(
   version: string | null | undefined,
 ): SubagentBackground {
   const parsed = parseDshVersion(version);
   if (parsed?.major !== 0) return "unknown";
-  if (parsed.minor === 1) return "supported";
-  if (parsed.minor === 2) {
-    if (parsed.patch === 0) return "supported";
-    return "foreground-only";
-  }
-  return "unknown";
+  const row = DSH_BACKGROUND_MATRIX.find((entry) => {
+    if (parsed.minor < entry.minMinor || parsed.minor >= entry.maxMinorExclusive) {
+      return false;
+    }
+    if (entry.foregroundFromPatch === undefined) return true;
+    // A row either covers the patches before the cutoff (supported) or the
+    // cutoff and later (foreground-only); it never claims both.
+    return entry.background === "supported"
+      ? parsed.patch < entry.foregroundFromPatch
+      : parsed.patch >= entry.foregroundFromPatch;
+  });
+  return row?.background ?? "unknown";
 }
 
 let cachedVersion: string | null = null;

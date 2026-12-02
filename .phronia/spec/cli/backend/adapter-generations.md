@@ -107,6 +107,33 @@ event is absent. `doctor` reports plugin presence, evidence age/staleness, and
 adapter/context schema drift; it never upgrades capability from a handshake
 alone.
 
+**dsh version matrix (Phase 3)**
+
+dsh is the second adapter-axis example after OpenCode. The shards are explicit
+semver ranges; there is no newest-shard fallback:
+
+| Adapter | Range | Background dispatch |
+| --- | --- | --- |
+| `dsh@v1` | `>=0.1.0-rc.6 <0.2.0` | `supported` (has `run_in_background`) |
+| `dsh@v2` | `>=0.2.0-rc.1 <0.3.0` | `0.2.0.x` supported; `>=0.2.1` foreground-only |
+| unverified | anything else | `unknown` (workflow dispatches foreground) |
+
+Rules:
+
+- `packages/dsh-plugin/package.json` `engines.dsh` must equal the union of the
+  shard ranges. `packages/cli/test/release-lockstep.test.ts` proves it by
+  comparing `satisfiesRange` over both the engine and the shard union, not by
+  string equality.
+- Both generations replay `session-start`, `user-prompt`, `subagent-spawn`,
+  and `pre-shell` fixtures under
+  `packages/testing/fixtures/contract/dsh-{v1,v2}-*`.
+- A harness version outside every shard is `unsupported`; a handshake
+  `adapterId` that differs from the selected adapter is `schema-drift`. Neither
+  path upgrades capability.
+- The background mode is a data table (`DSH_BACKGROUND_MATRIX` in
+  `packages/dsh-plugin/src/compat.ts`), not an `if` tree. Adding a verified
+  host version is a row, and an unlisted version stays `unknown`.
+
 **Templates**
 
 ```

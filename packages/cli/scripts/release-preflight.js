@@ -3,9 +3,9 @@
  * Shared release / publish preflight.
  *
  * One source of truth for:
- *   1. Version match between `@phronia/cli` and
- *      `@phronia/core` (and the current git tag when checked from
- *      a tag context).
+ *   1. Version match between `@phronia/cli`, `@phronia/core`, and the
+ *      published `@phronia/dsh` plugin (and the current git tag when checked
+ *      from a tag context).
  *   2. The npm dist-tag derived from the shared version (`beta`, `rc`,
  *      `alpha`, or `latest`).
  *   3. An idempotent publish plan that checks npm for each package + version
@@ -15,8 +15,9 @@
  * `.github/workflows/publish.yml` (CI) so the rules cannot drift.
  *
  * Commands:
- *   check-versions [--require-tag]   Verify core/cli (and optional GITHUB_REF
- *                                    tag) all agree on the exact version.
+ *   check-versions [--require-tag]   Verify core/cli/dsh (and optional
+ *                                    GITHUB_REF tag) all agree on the exact
+ *                                    version.
  *   npm-tag                          Print the computed npm dist-tag.
  *   publish-plan [--json|--github]   Decide which packages still need a
  *                                    publish. Idempotent: if a package
@@ -27,7 +28,11 @@
  *                                    on @phronia/core resolves
  *                                    to the exact shared version (not
  *                                    "workspace:*" or a loose range).
- *   verify-npm [--package all|core|cli]
+ *   verify-packed-dsh                Pack the dsh plugin and assert the
+ *                                    tarball carries `lib/` and
+ *                                    `cordis.patch.yml`, with `engines.dsh`
+ *                                    and no runtime/workspace deps.
+ *   verify-npm [--package all|core|cli|dsh]
  *                                    Verify the published package version and
  *                                    dist-tag are visible on the public npm
  *                                    registry. Used after CI publish so a
@@ -49,6 +54,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "../../..");
 const CORE_PKG = path.join(REPO_ROOT, "packages/core/package.json");
 const CLI_PKG = path.join(REPO_ROOT, "packages/cli/package.json");
+const DSH_PKG = path.join(REPO_ROOT, "packages/dsh-plugin/package.json");
 
 const RED = "\x1b[31m";
 const YELLOW = "\x1b[33m";
@@ -63,11 +69,14 @@ function readJSON(p) {
 function readVersions() {
   const core = readJSON(CORE_PKG);
   const cli = readJSON(CLI_PKG);
+  const dsh = readJSON(DSH_PKG);
   return {
     coreName: core.name,
     coreVersion: core.version,
     cliName: cli.name,
     cliVersion: cli.version,
+    dshName: dsh.name,
+    dshVersion: dsh.version,
   };
 }
 
@@ -158,13 +167,18 @@ function fail(msg) {
 
 function checkVersions({ requireTag, quiet = false }) {
   const v = readVersions();
-  if (v.coreVersion !== v.cliVersion) {
+  if (
+    v.coreVersion !== v.cliVersion ||
+    v.coreVersion !== v.dshVersion ||
+    v.cliVersion !== v.dshVersion
+  ) {
     fail(
       `Version mismatch:\n` +
         `  ${v.coreName}: ${v.coreVersion}\n` +
         `  ${v.cliName}:  ${v.cliVersion}\n` +
-        `Both packages must share the exact same version. Re-run the release\n` +
-        `bump script so they move together.`,
+        `  ${v.dshName}:  ${v.dshVersion}\n` +
+        `All published packages must share the exact same version. Re-run the\n` +
+        `release bump script so they move together.`,
     );
   }
   const tagVersion = tagVersionFromEnv();
@@ -179,7 +193,7 @@ function checkVersions({ requireTag, quiet = false }) {
     if (tagVersion !== v.cliVersion) {
       fail(
         `Git tag version (${tagVersion}) does not match package version (${v.cliVersion}).\n` +
-          `Refusing to publish: the tag, core package, and CLI package must agree.`,
+          `Refusing to publish: the tag, core, CLI, and dsh packages must agree.`,
       );
     }
   } else if (tagVersion && tagVersion !== v.cliVersion) {
@@ -189,7 +203,7 @@ function checkVersions({ requireTag, quiet = false }) {
   }
   if (!quiet) {
     console.log(
-      `${GREEN}ok${RESET} versions match: ${v.coreName}@${v.coreVersion} = ${v.cliName}@${v.cliVersion}` +
+      `${GREEN}ok${RESET} versions match: ${v.coreName}@${v.coreVersion} = ${v.cliName}@${v.cliVersion} = ${v.dshName}@${v.dshVersion}` +
         (tagVersion ? ` = git tag v${tagVersion}` : ""),
     );
   }
@@ -201,11 +215,13 @@ function publishPlan({ output }) {
   const tag = computeNpmTag(v.cliVersion);
   const coreExists = npmVersionExists(v.coreName, v.coreVersion);
   const cliExists = npmVersionExists(v.cliName, v.cliVersion);
+  const dshExists = npmVersionExists(v.dshName, v.dshVersion);
   const plan = {
     version: v.cliVersion,
     tag,
     core: { name: v.coreName, publish: !coreExists, alreadyOnNpm: coreExists },
     cli: { name: v.cliName, publish: !cliExists, alreadyOnNpm: cliExists },
+    dsh: { name: v.dshName, publish: !dshExists, alreadyOnNpm: dshExists },
   };
   if (output === "json") {
     process.stdout.write(JSON.stringify(plan, null, 2) + "\n");
@@ -221,8 +237,10 @@ function publishPlan({ output }) {
         `tag=${plan.tag}`,
         `core_publish=${plan.core.publish}`,
         `cli_publish=${plan.cli.publish}`,
+        `dsh_publish=${plan.dsh.publish}`,
         `core_already_on_npm=${plan.core.alreadyOnNpm}`,
         `cli_already_on_npm=${plan.cli.alreadyOnNpm}`,
+        `dsh_already_on_npm=${plan.dsh.alreadyOnNpm}`,
       ].join("\n") + "\n",
     );
   }
@@ -233,30 +251,37 @@ function publishPlan({ output }) {
   console.log(
     `${DIM}plan for v${plan.version} -> npm tag "${plan.tag}":${RESET}\n` +
       `  ${plan.core.name}@${plan.version}: ${status(plan.core)}\n` +
-      `  ${plan.cli.name}@${plan.version}:  ${status(plan.cli)}`,
+      `  ${plan.cli.name}@${plan.version}:  ${status(plan.cli)}\n` +
+      `  ${plan.dsh.name}@${plan.version}:  ${status(plan.dsh)}`,
   );
   return plan;
+}
+
+/**
+ * Pack a workspace package into `tmp` and return the tarball path.
+ * Shared by the CLI and dsh packed-artifact checks.
+ */
+function packPackage(tmp, packageDir) {
+  const out = execSync(`pnpm pack --pack-destination ${tmp}`, {
+    cwd: path.join(REPO_ROOT, packageDir),
+    encoding: "utf-8",
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  // pnpm prints the resulting tarball path on its last non-empty line.
+  const last = out.trim().split("\n").filter(Boolean).pop() || "";
+  const packed = last.startsWith("/") ? last : path.join(tmp, last);
+  if (fs.existsSync(packed)) return packed;
+  // Fall back to scanning the tmp dir.
+  const tgz = fs.readdirSync(tmp).find((f) => f.endsWith(".tgz"));
+  if (!tgz) fail(`pnpm pack did not produce a tarball in ${tmp}`);
+  return path.join(tmp, tgz);
 }
 
 function verifyPackedCli() {
   const v = checkVersions({ requireTag: false });
   const tmp = fs.mkdtempSync(path.join(REPO_ROOT, ".pack-verify-"));
-  let packed;
   try {
-    const out = execSync(`pnpm pack --pack-destination ${tmp}`, {
-      cwd: path.join(REPO_ROOT, "packages/cli"),
-      encoding: "utf-8",
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-    // pnpm prints the resulting tarball path on its last non-empty line.
-    const last = out.trim().split("\n").filter(Boolean).pop() || "";
-    packed = last.startsWith("/") ? last : path.join(tmp, last);
-    if (!fs.existsSync(packed)) {
-      // Fall back to scanning the tmp dir.
-      const tgz = fs.readdirSync(tmp).find((f) => f.endsWith(".tgz"));
-      if (!tgz) fail(`pnpm pack did not produce a tarball in ${tmp}`);
-      packed = path.join(tmp, tgz);
-    }
+    const packed = packPackage(tmp, "packages/cli");
     const extractDir = path.join(tmp, "extract");
     fs.mkdirSync(extractDir);
     execSync(`tar -xzf ${packed} -C ${extractDir} package/package.json`, {
@@ -281,12 +306,71 @@ function verifyPackedCli() {
   }
 }
 
+function verifyPackedDsh() {
+  const v = checkVersions({ requireTag: false });
+  const tmp = fs.mkdtempSync(path.join(REPO_ROOT, ".pack-verify-"));
+  try {
+    const packed = packPackage(tmp, "packages/dsh-plugin");
+    const listing = execSync(`tar -tzf ${packed}`, {
+      encoding: "utf-8",
+      stdio: ["pipe", "pipe", "pipe"],
+    })
+      .split("\n")
+      .map((line) => line.trim());
+    for (const required of [
+      "package/lib/index.js",
+      "package/cordis.patch.yml",
+      "package/package.json",
+    ]) {
+      if (!listing.includes(required)) {
+        fail(
+          `packed @phronia/dsh is missing ${required}. Build the plugin (pnpm --filter @phronia/dsh build) before packing.`,
+        );
+      }
+    }
+    const extractDir = path.join(tmp, "extract");
+    fs.mkdirSync(extractDir);
+    execSync(`tar -xzf ${packed} -C ${extractDir} package/package.json`, {
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    const packedPkg = readJSON(path.join(extractDir, "package/package.json"));
+    if (packedPkg.version !== v.dshVersion) {
+      fail(
+        `packed @phronia/dsh version (${packedPkg.version}) does not match package.json (${v.dshVersion}).`,
+      );
+    }
+    const engine = packedPkg.engines?.dsh;
+    if (!engine) {
+      fail(`packed @phronia/dsh is missing engines.dsh.`);
+    }
+    const runtimeDeps = Object.keys(packedPkg.dependencies ?? {});
+    if (runtimeDeps.length > 0) {
+      fail(
+        `packed @phronia/dsh must have no runtime dependencies; found ${runtimeDeps.join(", ")}.`,
+      );
+    }
+    for (const [name, range] of Object.entries(packedPkg.peerDependencies ?? {})) {
+      if (String(range).startsWith("workspace:")) {
+        fail(
+          `packed @phronia/dsh peer dependency ${name} is unresolved ("${range}").`,
+        );
+      }
+    }
+    console.log(
+      `${GREEN}ok${RESET} packed @phronia/dsh@${v.dshVersion} ships lib/ + cordis.patch.yml (engines.dsh ${engine}).`,
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 async function verifyNpm({ packageFilter }) {
   const v = checkVersions({ requireTag: false });
   const tag = computeNpmTag(v.cliVersion);
   const packages = [
     { key: "core", name: v.coreName },
     { key: "cli", name: v.cliName },
+    { key: "dsh", name: v.dshName },
   ].filter((pkg) => packageFilter === "all" || pkg.key === packageFilter);
 
   for (const pkg of packages) {
@@ -333,7 +417,8 @@ async function main() {
         `  npm-tag\n` +
         `  publish-plan [--json|--github]\n` +
         `  verify-packed-cli\n` +
-        `  verify-npm [--package all|core|cli]\n`,
+        `  verify-packed-dsh\n` +
+        `  verify-npm [--package all|core|cli|dsh]\n`,
     );
     return;
   }
@@ -359,11 +444,15 @@ async function main() {
     verifyPackedCli();
     return;
   }
+  if (cmd === "verify-packed-dsh") {
+    verifyPackedDsh();
+    return;
+  }
   if (cmd === "verify-npm") {
     const packageIndex = rest.indexOf("--package");
     const packageArg = packageIndex >= 0 ? rest[packageIndex + 1] : "all";
-    if (!["all", "core", "cli"].includes(packageArg)) {
-      fail(`--package must be one of: all, core, cli`);
+    if (!["all", "core", "cli", "dsh"].includes(packageArg)) {
+      fail(`--package must be one of: all, core, cli, dsh`);
     }
     await verifyNpm({ packageFilter: packageArg });
     return;

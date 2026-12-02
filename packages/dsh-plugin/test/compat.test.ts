@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   adapterIdForHarnessVersion,
   detectHarnessVersion,
+  DSH_BACKGROUND_MATRIX,
   parseDshVersion,
   PLUGIN_API_VERSION,
   pluginVersion,
@@ -67,5 +68,30 @@ describe("dsh compatibility matrix", () => {
     expect(subagentBackgroundForVersion(null)).toBe("unknown");
     expect(subagentBackgroundForVersion("0.3.0")).toBe("unknown");
     expect(subagentBackgroundForVersion("1.0.0")).toBe("unknown");
+    // A patch-level gap in the declared window is still unknown, not a guess.
+    expect(subagentBackgroundForVersion("0.0.9")).toBe("unknown");
+  });
+
+  it("keeps the background matrix data-only and non-overlapping per version", () => {
+    expect(DSH_BACKGROUND_MATRIX.length).toBeGreaterThan(0);
+    // Every row is a bounded window; no row is an open-ended catch-all.
+    for (const row of DSH_BACKGROUND_MATRIX) {
+      expect(row.maxMinorExclusive).toBeGreaterThan(row.minMinor);
+      expect(["supported", "foreground-only"]).toContain(row.background);
+    }
+    // Exactly one row wins for a representative version in every window.
+    for (const version of ["0.1.0", "0.1.9", "0.2.0", "0.2.1", "0.2.9"]) {
+      const parsed = parseDshVersion(version);
+      const matches = DSH_BACKGROUND_MATRIX.filter((row) => {
+        if (!parsed || parsed.minor < row.minMinor || parsed.minor >= row.maxMinorExclusive) {
+          return false;
+        }
+        if (row.foregroundFromPatch === undefined) return true;
+        return row.background === "supported"
+          ? parsed.patch < row.foregroundFromPatch
+          : parsed.patch >= row.foregroundFromPatch;
+      });
+      expect(matches, version).toHaveLength(1);
+    }
   });
 });
