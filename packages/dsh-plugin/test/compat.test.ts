@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   adapterIdForHarnessVersion,
@@ -8,6 +9,10 @@ import {
   pluginVersion,
   subagentBackgroundForVersion,
 } from "../src/compat.js";
+
+const manifest = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+) as { version: string };
 
 describe("dsh compatibility matrix", () => {
   it("parses prerelease harness versions", () => {
@@ -49,7 +54,7 @@ describe("dsh compatibility matrix", () => {
   });
 
   it("reports the package version and API version", () => {
-    expect(pluginVersion()).toBe("2611.11.1");
+    expect(pluginVersion()).toBe(manifest.version);
     expect(PLUGIN_API_VERSION).toBe("1");
   });
 
