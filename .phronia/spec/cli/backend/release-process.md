@@ -49,6 +49,7 @@ node packages/cli/scripts/release-preflight.js verify-npm --package all
 | Invariant | Rule |
 |---|---|
 | Shared version | `packages/cli/package.json` and `packages/core/package.json` must have the same `version`. |
+| dsh plugin version | `packages/dsh-plugin/package.json` (`@phronia/dsh`) carries the same version as core and cli. Phase 1 adds the package and OMV version target; `release-preflight` enforces all three in the Phase 3 lockstep work. |
 | Shared tag | Git tag `v<version>` must match both package versions. |
 | Shared npm dist-tag | `beta` for `-beta.N`, `rc` for `-rc.N`, `alpha` for `-alpha.N`, `latest` for GA. |
 | Source dependency | CLI source depends on core with `workspace:*`. |

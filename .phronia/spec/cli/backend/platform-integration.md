@@ -1242,7 +1242,26 @@ Platform's hook either does not expose a sub-agent-start event or cannot inject 
 | Trae IDE | `SessionStart` / `UserPromptSubmit` hooks cover main-session context, but no Trellis-supported sub-agent prompt mutation surface exists; generated `.trae/agents/*.md` files receive the pull-based prelude. |
 | Grok Build | Hook stdout `additionalContext` is not consumed (verified on 0.2.x), so no Trellis hook is installed; dispatch goes through `spawn_subagent` and generated `.grok/agents/*.md` files receive the pull-based prelude. |
 | Kimi Code | Hooks exist only in the user-level `~/.kimi-code/config.toml` (no project-level hook/settings file Trellis may write), so the Trellis agent prompts keep the pull-based prelude. They ship both as `.kimi-code/skills/trellis-*/SKILL.md` (guidance/fallback) and as custom sub-agent definitions under `.kimi-code/agents/trellis-*.md` sourced from the same templates. |
-| DeepSeek Harness (dsh) | No project-level hook surface; the default web/headless profiles ship no session-start hook. Roles are child-only `phronia-agent-{implement,check,research}` skills under `.dsh/skills/` dispatched as native sub-agents; implement/check carry the pull-based prelude, research keeps its standalone persistence protocol. Phase 0 dispatches foreground only (no plugin wait tool). |
+| DeepSeek Harness (dsh) | No project-level hook surface; the default web/headless profiles ship no session-start hook. Roles are child-only `phronia-agent-{implement,check,research}` skills under `.dsh/skills/` dispatched as native sub-agents; implement/check carry the pull-based prelude, research keeps its standalone persistence protocol. The optional profile-scoped `@phronia/dsh` plugin upgrades main-session context (see "DeepSeek Harness host plugin" below); without it, dispatch is foreground and context is pull-based. |
+
+#### DeepSeek Harness host plugin (runtime evidence)
+
+dsh reaches ZCode-level main-session context only through the profile-scoped
+`@phronia/dsh` package. Project assets remain the no-plugin baseline.
+
+| Concern | Contract |
+|---|---|
+| Package | `packages/dsh-plugin`, published as `@phronia/dsh`; ESM, zero runtime dependencies, no `@deepseek-ai/*` peers (local structural types for the Cordis context), `dsh.bundle.patch` -> `cordis.patch.yml` |
+| Injection | `agent/pre-step`: step 1 -> `session-start`, later steps -> `user-prompt`; render core blocks as `<system-reminder source="phronia">` with a digest; skip an unchanged digest; use `sessionProjections` to detect a compacted breadcrumb and re-inject |
+| Context source | `execFile` the project's `phronia context --event ... --platform dsh --project-root <root> --input - --json`; stdin is the raw dsh payload; scrubbed env; bounded timeout; no `@phronia/core` runtime import |
+| Shell identity | `shellEnv.register` emits `DSH_PHRONIA_CONTEXT_ID = dsh_<sanitized session id>`; core resolves it before `PHRONIA_CONTEXT_ID` |
+| Evidence | `.phronia/.runtime/harness/dsh.plugin.json` written only inside an existing `.phronia` root, temp-in-same-dir + rename; ids/versions/events/capabilities/timestamp only, never prompt or task text |
+| Core overlay | `resolveCapabilities(platform, adapterId, evidence)` starts from the static matrix; `agent/pre-step` upgrades `sessionStart`/`workflowState`, `shell/env` upgrades `shellIdentity`, `tools/pre-execute` upgrades `subagentContext`; adapter/context-schema mismatch never upgrades |
+| Doctor | Reports plugin presence, version, evidence age/staleness, schema drift, and per-feature reasons that name `@phronia/dsh <event>` and the explicit install command |
+| Install | `phronia dsh install --profile <name>` is explicit and idempotent (`add` then `update`/verify); `phronia init --dsh` prints the command; `--with-dsh-plugin` opts into running it; `init` never writes a profile by default |
+| Phase 2 | `tools/pre-execute` admission, `phronia_wait`, host commands, and child-side injection are not part of this foundation |
+
+Static `CAPABILITIES.dsh` stays fail-closed; evidence is the only upgrade path.
 
 #### Active task discovery on class-2 platforms (issue #225)
 

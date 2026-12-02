@@ -1,0 +1,62 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  DSH_CONTEXT_ENV,
+  extractSessionId,
+  registerSessionEnv,
+  resolveContextId,
+} from "../src/session-env.js";
+
+describe("shell identity", () => {
+  it("sanitizes a native session id", () => {
+    expect(resolveContextId("abc-123")).toBe("dsh_abc-123");
+    expect(resolveContextId(" a b/c ")).toBe("dsh_a_b_c");
+  });
+
+  it("hashes ids that would produce an unsafe or oversized key", () => {
+    const long = resolveContextId("x".repeat(200));
+    expect(long).toMatch(/^dsh_[0-9a-f]{24}$/);
+    const punctuation = resolveContextId("!!!");
+    expect(punctuation).toMatch(/^dsh_[0-9a-f]{24}$/);
+  });
+
+  it("returns null for empty or absent ids", () => {
+    expect(resolveContextId("")).toBeNull();
+    expect(resolveContextId("   ")).toBeNull();
+    expect(resolveContextId(null)).toBeNull();
+    expect(resolveContextId(undefined)).toBeNull();
+  });
+
+  it("extracts the session id from common execution shapes", () => {
+    expect(
+      extractSessionId({ agent: { session: { header: { id: "one" } } } }),
+    ).toBe("one");
+    expect(extractSessionId({ agent: { session: { id: "two" } } })).toBe("two");
+    expect(extractSessionId({ session: { header: { id: "three" } } })).toBe(
+      "three",
+    );
+    expect(extractSessionId({})).toBeNull();
+  });
+
+  it("registers the managed variable and resolves per execution", () => {
+    const register = vi.fn(() => vi.fn());
+    const ctx = { shellEnv: { register } };
+    const dispose = registerSessionEnv(ctx);
+    expect(typeof dispose).toBe("function");
+    expect(register).toHaveBeenCalledTimes(1);
+    const spec = register.mock.calls[0][0] as {
+      name: string;
+      variables: Record<string, unknown>;
+      resolve: (execution: unknown) => Record<string, string>;
+    };
+    expect(spec.name).toBe("phronia-dsh-session");
+    expect(spec.variables).toHaveProperty(DSH_CONTEXT_ENV);
+    expect(
+      spec.resolve({ agent: { session: { header: { id: "abc" } } } }),
+    ).toEqual({ [DSH_CONTEXT_ENV]: "dsh_abc" });
+    expect(spec.resolve({})).toEqual({});
+  });
+
+  it("does nothing when shellEnv is absent", () => {
+    expect(registerSessionEnv({})).toBeUndefined();
+  });
+});

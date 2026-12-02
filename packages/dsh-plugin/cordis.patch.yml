@@ -1,0 +1,3 @@
+- insert:
+    - id: phronia-dsh
+      name: "@phronia/dsh"

@@ -5,13 +5,18 @@
  * leaving the user with a silent no-op.
  */
 
-import { CAPABILITIES, type PlatformCapabilities } from "./capabilities.js";
+import {
+  resolveCapabilities,
+  type PlatformCapabilities,
+} from "./capabilities.js";
+import type { RuntimeHostEvidence } from "./evidence.js";
 import type { PlatformId } from "./ids.js";
 
 export type FeatureId =
   | "context.sessionStart"
   | "context.subagent"
   | "context.workflowState"
+  | "context.shellIdentity"
   | "task.branch"
   | "task.worktree"
   | "task.dispatchAdmission"
@@ -25,12 +30,39 @@ export interface FeatureStatus {
   reason?: string;
 }
 
+export interface FeatureStatusOptions {
+  adapterId?: string | null;
+  evidence?: RuntimeHostEvidence | null;
+}
+
+/**
+ * Features whose dsh availability depends on a specific plugin event. The
+ * reason names the event and the explicit install command so a missing plugin
+ * is actionable rather than a silent no-op.
+ */
+const DSH_FEATURE_EVENTS: Partial<Record<FeatureId, string>> = {
+  "context.sessionStart": "agent/pre-step",
+  "context.workflowState": "agent/pre-step",
+  "context.subagent": "tools/pre-execute",
+  "context.shellIdentity": "shell/env",
+};
+
 export function featureStatus(
   platform: PlatformId,
   feature: FeatureId,
+  options: FeatureStatusOptions = {},
 ): FeatureStatus {
-  const capabilities = CAPABILITIES[platform];
-  const reason = missingRequirement(capabilities, feature);
+  const capabilities = resolveCapabilities(
+    platform,
+    options.adapterId,
+    options.evidence,
+  );
+  const reason = missingRequirement(
+    capabilities,
+    feature,
+    platform,
+    options.evidence ?? null,
+  );
   return reason
     ? { id: feature, available: false, reason }
     : { id: feature, available: true };
@@ -39,21 +71,31 @@ export function featureStatus(
 function missingRequirement(
   capabilities: PlatformCapabilities,
   feature: FeatureId,
+  platform: PlatformId,
+  evidence: RuntimeHostEvidence | null,
 ): string | null {
   const behavior = capabilities.behavior;
   const environment = capabilities.environment;
   switch (feature) {
     case "context.sessionStart":
       return behavior.sessionStart.kind === "none"
-        ? `sessionStart: ${behavior.sessionStart.reason}`
+        ? (pluginRequirement(platform, feature, evidence) ??
+            `sessionStart: ${behavior.sessionStart.reason}`)
         : null;
     case "context.subagent":
       return behavior.subagentContext.kind === "none"
-        ? `subagentContext: ${behavior.subagentContext.reason}`
+        ? (pluginRequirement(platform, feature, evidence) ??
+            `subagentContext: ${behavior.subagentContext.reason}`)
         : null;
     case "context.workflowState":
       return behavior.workflowState.kind === "none"
-        ? `workflowState: ${behavior.workflowState.reason}`
+        ? (pluginRequirement(platform, feature, evidence) ??
+            `workflowState: ${behavior.workflowState.reason}`)
+        : null;
+    case "context.shellIdentity":
+      return behavior.shellIdentity.kind === "none"
+        ? (pluginRequirement(platform, feature, evidence) ??
+            `shellIdentity: ${behavior.shellIdentity.reason}`)
         : null;
     case "task.branch":
       return environment.gitRepo === "unsupported"
@@ -98,4 +140,21 @@ function missingRequirement(
       return null;
     }
   }
+}
+
+function pluginRequirement(
+  platform: PlatformId,
+  feature: FeatureId,
+  evidence: RuntimeHostEvidence | null,
+): string | null {
+  if (platform !== "dsh") return null;
+  const event = DSH_FEATURE_EVENTS[feature];
+  if (!event) return null;
+  if (evidence?.events.includes(event)) {
+    // The event is present but the overlay refused it (adapter or context
+    // schema mismatch). Ask for a reinstall/repair instead of implying the
+    // plugin advertises the feature.
+    return `requires @phronia/dsh ${event}; evidence does not match the selected adapter — run \`phronia dsh install --profile <name>\``;
+  }
+  return `requires @phronia/dsh ${event}; run \`phronia dsh install --profile <name>\``;
 }

@@ -8,6 +8,10 @@
 | [0004](0004-contract-and-failure-policy.md) | Context contract and failure policy | accepted |
 | [0005](0005-platform-model-and-quality.md) | Capability matrix, version axis, quality model | accepted |
 | [0006](0006-batch-roadmap.md) | Batch roadmap and gates | accepted |
+| [0013](0013-gateway.md) | Gateway | accepted |
+| [0014](0014-b10-signing-deferred.md) | B10 signing deferred | accepted |
+| [0015](0015-zcode-project-plugin.md) | ZCode project plugin | accepted |
+| [0016](0016-dsh-host-plugin.md) | DeepSeek Harness host plugin and runtime evidence | accepted |
 
 ## Template
 

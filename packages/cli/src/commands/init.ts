@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { compileRules, LAYOUT, writeCompiledRules, writeGate } from "@phronia/core";
 import { refreshAdapterManifest } from "./adapter-manifest.js";
+import { handleDshInit } from "./dsh.js";
 import readline from "node:readline";
 import chalk from "chalk";
 import figlet from "figlet";
@@ -958,6 +959,15 @@ async function handleReinit(
           );
         }
       }
+
+      if (platformsToAdd.includes(AI_TOOLS.dsh.cliFlag)) {
+        handleDshInit({
+          cwd,
+          tools: [AI_TOOLS.dsh.cliFlag],
+          withDshPlugin: options.withDshPlugin,
+          profiles: options.dshProfile,
+        });
+      }
     }
   }
 
@@ -1081,6 +1091,10 @@ interface InitOptions {
   monorepo?: boolean;
   /** Claude Code only: install the opt-in Phronia statusLine (--with-statusline) */
   withStatusline?: boolean;
+  /** Opt in to installing @phronia/dsh into dsh profile(s) (--with-dsh-plugin) */
+  withDshPlugin?: boolean;
+  /** dsh profiles used by --with-dsh-plugin (repeatable --dsh-profile) */
+  dshProfile?: string[];
   workflow?: string;
   workflowSource?: string;
 }
@@ -2044,6 +2058,23 @@ export async function init(options: InitOptions): Promise<void> {
     if (hasSelectedPythonPlatform) {
       logPythonAdaptationNotice(pythonCmd);
     }
+
+    // dsh project assets are pull-based; the profile plugin is a separate,
+    // explicit host write. Without --with-dsh-plugin this only prints the
+    // command; it never touches a profile.
+    if (options.withDshPlugin && !tools.includes(AI_TOOLS.dsh.cliFlag)) {
+      console.log(
+        chalk.yellow(
+          "⚠ --with-dsh-plugin requires --dsh; no dsh profile was modified.",
+        ),
+      );
+    }
+    handleDshInit({
+      cwd,
+      tools,
+      withDshPlugin: options.withDshPlugin,
+      profiles: options.dshProfile,
+    });
 
     // Create root files (skip if exists)
     await createRootFiles(cwd);

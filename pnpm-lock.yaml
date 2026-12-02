@@ -103,6 +103,27 @@ importers:
         specifier: ^4.0.18
         version: 4.0.18(@types/node@20.19.28)(yaml@2.8.2)
 
+  packages/dsh-plugin:
+    devDependencies:
+      '@eslint/js':
+        specifier: ^9.18.0
+        version: 9.39.2
+      '@types/node':
+        specifier: ^20.17.10
+        version: 20.19.28
+      eslint:
+        specifier: ^9.18.0
+        version: 9.39.2
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      typescript-eslint:
+        specifier: ^8.21.0
+        version: 8.53.0(eslint@9.39.2)(typescript@5.9.3)
+      vitest:
+        specifier: ^4.0.18
+        version: 4.0.18(@types/node@20.19.28)(yaml@2.8.2)
+
   packages/runtime: {}
 
   packages/testing:

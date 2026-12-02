@@ -19,7 +19,7 @@ This page lists common Phronia file locations in a user project by platform. Whe
 | CodeBuddy | `--codebuddy` | `.codebuddy/` | `.codebuddy/skills/` | `.codebuddy/agents/` | `.codebuddy/hooks/` + `.codebuddy/settings.json` |
 | GitHub Copilot | `--copilot` | `.github/` | `.github/skills/` | `.github/agents/` | `.github/copilot/hooks/` + prompts |
 | Factory Droid | `--droid` | `.factory/` | `.factory/skills/` | `.factory/droids/` | `.factory/hooks/` + settings |
-| DeepSeek Harness (dsh) | `--dsh` | `.dsh/` | `.agents/skills/` (shared) + `.dsh/skills/` (entry + role skills) | `.dsh/skills/phronia-agent-<role>/SKILL.md` (child-only native sub-agent roles) | None (class-2 pull-based; no project hooks/settings) |
+| DeepSeek Harness (dsh) | `--dsh` | `.dsh/` | `.agents/skills/` (shared) + `.dsh/skills/` (entry + role skills) | `.dsh/skills/phronia-agent-<role>/SKILL.md` (child-only native sub-agent roles) | None by default (class-2 pull-based). Optional profile-scoped `@phronia/dsh` plugin: `agent/pre-step` session/per-turn context, `shellEnv` identity, runtime evidence at `.phronia/.runtime/harness/dsh.plugin.json`; install with `phronia dsh install --profile <name>` |
 | Pi Agent | `--pi` | `.pi/` | `.agents/skills/` | `.pi/agents/` | `.pi/extensions/phronia/` (native `trellis_subagent` tool) + `.pi/settings.json` |
 | Trae IDE | `--trae` | `.trae/` | `.trae/skills/` | `.trae/agents/` | `.trae/hooks/` + `.trae/hooks.json` |
 | Reasonix | `--reasonix` | `.reasonix/` | `.reasonix/skills/` | None — sub-agents are skills with `runAs: subagent` frontmatter | None |

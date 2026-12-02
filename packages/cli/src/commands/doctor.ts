@@ -13,15 +13,21 @@ import path from "node:path";
 import {
   featureStatus,
   CAPABILITIES,
+  CONTEXT_SCHEMA_VERSION,
   compileRules,
   gateReportForDoctor,
   handshakeAgeMs,
+  hostEvidenceAgeMs,
+  HOST_EVIDENCE_STALE_MS,
+  isHostEvidenceStale,
   PLATFORM_IDS,
   nodeFs,
   probeHarnessVersion,
   readAdapterManifest,
   readConfig,
   readHandshake,
+  readHostEvidence,
+  resolveCapabilities,
   selectZcodePath,
   type ZcodePathState,
   selectAdapter,
@@ -31,6 +37,7 @@ import {
   type HookPolicy,
   type PlatformId,
   type ParallelConfig,
+  type RuntimeHostEvidence,
 } from "@phronia/core";
 import { resolveWorktreeRoot } from "@phronia/core/task";
 import { createGitPort } from "../adapters/git.js";
@@ -67,10 +74,28 @@ export interface DoctorAdapterReport {
   lastHandshakeAgeMs: number | null;
 }
 
+export interface DoctorPluginReport {
+  present: boolean;
+  pluginId: string | null;
+  version: string | null;
+  apiVersion: string | null;
+  contextSchemaVersion: number | null;
+  adapterId: string | null;
+  harnessVersion: string | null;
+  events: string[];
+  at: string | null;
+  ageMs: number | null;
+  stale: boolean;
+  schemaDrift: boolean;
+  reason?: string;
+}
+
 export interface DoctorPlatformReport {
   id: PlatformId;
   name: string;
   adapter: DoctorAdapterReport;
+  /** Present when a runtime host-plugin evidence file exists (dsh Phase 1). */
+  plugin: DoctorPluginReport;
   /** Present only for loopControl: full platforms. */
   gate?: {
     allowed: boolean;
@@ -166,6 +191,7 @@ const FEATURES: readonly FeatureId[] = [
   "context.sessionStart",
   "context.subagent",
   "context.workflowState",
+  "context.shellIdentity",
   "task.branch",
   "task.worktree",
   "task.dispatchAdmission",
@@ -218,19 +244,40 @@ export function collectDoctorReport(options: DoctorOptions): DoctorReport {
       );
       const handshake = readHandshake(projectRoot, id);
       const age = handshakeAgeMs(handshake);
+      const evidence = readHostEvidence(projectRoot, id);
+      const plugin = pluginReport(evidence, selection.adapter?.id ?? null);
+      const resolved = resolveCapabilities(
+        id,
+        selection.adapter?.id ?? null,
+        evidence,
+      );
       return {
         id,
         name: AI_TOOLS[id].name,
-        adapter: adapterReport(selection, handshake, age),
+        adapter: adapterReport(
+          selection,
+          handshake,
+          age,
+          plugin.schemaDrift ? plugin.reason ?? null : null,
+        ),
+        plugin,
         ...(CAPABILITIES[id].loopControl === "full"
           ? { gate: gateReport(projectRoot) }
           : {}),
         ...(id === "zcode"
           ? { zcode: zcodeReport(projectRoot, selection, handshake) }
           : {}),
-        features: FEATURES.map((feature) => doctorFeature(id, feature, environment)),
+        features: FEATURES.map((feature) =>
+          doctorFeature(
+            id,
+            feature,
+            environment,
+            evidence,
+            selection.adapter?.id ?? null,
+          ),
+        ),
         dispatchAdmission: dispatchAdmissionReport(
-          CAPABILITIES[id].hookPolicy,
+          resolved.hookPolicy,
           config.parallel,
         ),
       };
@@ -608,6 +655,22 @@ export function runDoctorCommand(options: DoctorOptions): number {
       `  adapter ${adapter.adapterId ?? "(none)"}  harness ${adapter.harnessVersion ?? "unknown"} (${adapter.source})  ${adapter.status}${adapter.reason ? `: ${adapter.reason}` : ""}`,
       `  last handshake ${formatAge(adapter.lastHandshakeAgeMs)}`,
     );
+    const plugin = platform.plugin;
+    if (platform.id === "dsh" || plugin.present) {
+      if (plugin.present) {
+        lines.push(
+          `  plugin ${plugin.pluginId ?? "@phronia/dsh"} ${plugin.version ?? "unknown"} (api ${plugin.apiVersion ?? "unknown"}, context schema ${plugin.contextSchemaVersion ?? "unknown"})`,
+          `  plugin evidence ${formatAge(plugin.ageMs)}${plugin.stale ? " (stale)" : ""}${plugin.events.length > 0 ? ` — ${plugin.events.join(", ")}` : ""}`,
+        );
+        if (plugin.schemaDrift) {
+          lines.push(`  plugin schema drift: ${plugin.reason ?? "adapter/context mismatch"}`);
+        }
+      } else {
+        lines.push(
+          `  plugin none — run \`phronia dsh install --profile <name>\` to enable session and workflow context`,
+        );
+      }
+    }
     if (platform.gate) {
       lines.push(
         `  gate ${platform.gate.allowed ? "pass" : "blocked"}: coverage ${(platform.gate.coverage * 100).toFixed(1)}% (required ${(platform.gate.requiredCoverage * 100).toFixed(1)}%)`,
@@ -649,8 +712,10 @@ function doctorFeature(
   platform: PlatformId,
   feature: FeatureId,
   environment: DoctorEnvironment,
+  evidence: RuntimeHostEvidence | null,
+  adapterId: string | null,
 ): DoctorFeature {
-  const status = featureStatus(platform, feature);
+  const status = featureStatus(platform, feature, { adapterId, evidence });
   if (!status.available) {
     return { id: feature, available: false, reason: status.reason };
   }
@@ -712,6 +777,7 @@ function adapterReport(
   selection: AdapterSelection,
   handshake: ReturnType<typeof readHandshake>,
   age: number | null,
+  pluginDrift: string | null = null,
 ): DoctorAdapterReport {
   const adapter = selection.adapter;
   let status = selection.status;
@@ -720,6 +786,9 @@ function adapterReport(
     if (handshake?.adapterId && handshake.adapterId !== adapter.id) {
       status = "schema-drift";
       reason = `handshake reports ${handshake.adapterId}, expected ${adapter.id}`;
+    } else if (pluginDrift) {
+      status = "schema-drift";
+      reason = pluginDrift;
     } else if (!handshake && adapter.id === "opencode@v2") {
       // v2 loads local plugins through the server; a missing handshake means
       // the plugin has not run yet (or is disabled), not that the adapter is bad.
@@ -736,6 +805,64 @@ function adapterReport(
     lastHandshakeAt: handshake?.at ?? null,
     lastHandshakeAgeMs: age,
   };
+}
+
+/**
+ * Summarize the runtime plugin evidence. Structural problems make the reader
+ * return `null` (reported as absent); a readable record with a different
+ * adapter or context schema is reported as schema drift.
+ */
+function pluginReport(
+  evidence: RuntimeHostEvidence | null,
+  selectedAdapterId: string | null,
+): DoctorPluginReport {
+  const ageMs = hostEvidenceAgeMs(evidence);
+  if (!evidence) {
+    return {
+      present: false,
+      pluginId: null,
+      version: null,
+      apiVersion: null,
+      contextSchemaVersion: null,
+      adapterId: null,
+      harnessVersion: null,
+      events: [],
+      at: null,
+      ageMs: null,
+      stale: false,
+      schemaDrift: false,
+    };
+  }
+  const drift = pluginDriftReason(evidence, selectedAdapterId);
+  return {
+    present: true,
+    pluginId: evidence.plugin.id,
+    version: evidence.plugin.version,
+    apiVersion: evidence.plugin.apiVersion,
+    contextSchemaVersion: evidence.plugin.contextSchemaVersion,
+    adapterId: evidence.adapterId,
+    harnessVersion: evidence.harnessVersion,
+    events: [...evidence.events],
+    at: evidence.at,
+    ageMs,
+    stale: isHostEvidenceStale(ageMs, HOST_EVIDENCE_STALE_MS),
+    schemaDrift: drift !== null,
+    ...(drift === null ? {} : { reason: drift }),
+  };
+}
+
+function pluginDriftReason(
+  evidence: RuntimeHostEvidence | null,
+  selectedAdapterId: string | null,
+): string | null {
+  if (!evidence) return null;
+  if (evidence.plugin.contextSchemaVersion !== CONTEXT_SCHEMA_VERSION) {
+    return `plugin evidence context schema ${evidence.plugin.contextSchemaVersion}, expected ${CONTEXT_SCHEMA_VERSION}`;
+  }
+  if (selectedAdapterId && evidence.adapterId !== selectedAdapterId) {
+    return `plugin evidence reports ${evidence.adapterId}, expected ${selectedAdapterId}`;
+  }
+  return null;
 }
 
 function refreshManifest(report: DoctorReport): void {

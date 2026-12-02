@@ -6,6 +6,7 @@ import inquirer from "inquirer";
 
 import { DIR_NAMES, FILE_NAMES, PATHS } from "../constants/paths.js";
 import { LAYOUT } from "@phronia/core/layout";
+import { dshPluginUpdateHint } from "./dsh.js";
 import type { AITool } from "../types/ai-tools.js";
 import { VERSION, PACKAGE_NAME } from "../constants/version.js";
 import {
@@ -2982,6 +2983,11 @@ export async function update(options: UpdateOptions): Promise<void> {
     writeGate(cwd, compileRules(cwd).rules)
   } catch {
     // manifest is diagnostic state, not required for the update to succeed
+  }
+
+  const dshHint = dshPluginUpdateHint(cwd, VERSION);
+  if (dshHint) {
+    console.log(chalk.yellow(`⚠ ${dshHint}`));
   }
 }
 

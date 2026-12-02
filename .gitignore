@@ -84,6 +84,7 @@ out
 # Nuxt.js build / generate output
 .nuxt
 dist
+packages/dsh-plugin/lib
 
 # Gatsby files
 .cache/

@@ -13,6 +13,10 @@ import { runContextCommand } from "../commands/context.js";
 import { runHookCommand } from "../commands/hook.js";
 import { runDoctorCommand, runZcodeDetectCommand } from "../commands/doctor.js";
 import {
+  runDshInstallCommand,
+  runDshStatusCommand,
+} from "../commands/dsh.js";
+import {
   runRulesCompile,
   runRulesGate,
   runRulesList,
@@ -183,6 +187,16 @@ program
   .option(
     "--with-statusline",
     "Install the Phronia statusLine for Claude Code (off by default)",
+  )
+  .option(
+    "--with-dsh-plugin",
+    "Opt in to installing @phronia/dsh into the dsh profile(s) (default: web)",
+  )
+  .option(
+    "--dsh-profile <name>",
+    "dsh profile for --with-dsh-plugin (repeatable; default: web)",
+    (value: string, previous: string[] = []) => [...previous, value],
+    [],
   )
   .option("-y, --yes", "Skip prompts and use defaults")
   .option(
@@ -1217,6 +1231,52 @@ program
     });
     if (exitCode !== 0) process.exit(exitCode);
   });
+
+const dshCommand = program
+  .command("dsh")
+  .description("Manage the @phronia/dsh plugin for DeepSeek Harness profiles");
+
+dshCommand
+  .command("install")
+  .description("Install @phronia/dsh into one or more dsh profiles")
+  .option(
+    "--profile <name>",
+    "dsh profile to install into (repeatable)",
+    (value: string, previous: string[] = []) => [...previous, value],
+    [],
+  )
+  .option("--dry-run", "Print the commands without modifying a profile")
+  .option("--force", "Re-add even when the plugin is already listed")
+  .action((options: Record<string, unknown>) => {
+    const exitCode = runDshInstallCommand({
+      cwd,
+      profiles: (options.profile as string[]) ?? [],
+      dryRun: Boolean(options.dryRun),
+      force: Boolean(options.force),
+    });
+    if (exitCode !== 0) process.exitCode = exitCode;
+  });
+
+dshCommand
+  .command("status")
+  .description("Report the plugin evidence, adapter state, and feature availability")
+  .option("--json", "Output machine-readable JSON")
+  .option(
+    "--profile <name>",
+    "Also query dsh plugin list for this profile (repeatable)",
+    (value: string, previous: string[] = []) => [...previous, value],
+    [],
+  )
+  .option("--no-probe", "Skip the `dsh --version` probe")
+  .action((options: Record<string, unknown>) => {
+    process.exitCode = runDshStatusCommand({
+      cwd,
+      json: Boolean(options.json),
+      profiles: (options.profile as string[]) ?? [],
+      probe: options.probe !== false,
+    });
+  });
+
 
 program
   .command("platforms")

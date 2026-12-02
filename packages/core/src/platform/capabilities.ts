@@ -6,6 +6,10 @@
  * reason. Environment capabilities and loop control are separate dimensions.
  */
 
+import {
+  hostEvidenceContextCompatible,
+  type RuntimeHostEvidence,
+} from "./evidence.js";
 import { PLATFORM_IDS, type PlatformId } from "./ids.js";
 
 export type Mechanism =
@@ -620,6 +624,48 @@ export function capabilitiesFor(
     toolNames: { ...DEFAULT_TOOL_NAMES, ...(override?.toolNames ?? {}) },
     evidence: override?.evidence ?? base.evidence,
   };
+}
+
+/**
+ * Apply runtime host-plugin evidence on top of the static profile.
+ *
+ * The static matrix is never mutated. Evidence upgrades a mechanism only when
+ * it names the event the bridge actually registered, and only when it was
+ * written against the context contract this core understands. Evidence from a
+ * different adapter is ignored (fail closed); `doctor` reports it as schema
+ * drift instead.
+ */
+export function resolveCapabilities(
+  platform: PlatformId,
+  adapterId?: string | null,
+  evidence?: RuntimeHostEvidence | null,
+): AdapterCapabilityProfile {
+  const profile = capabilitiesFor(platform, adapterId);
+  if (!evidence) return profile;
+  if (evidence.platform !== platform) return profile;
+  if (adapterId && evidence.adapterId !== adapterId) return profile;
+  if (!hostEvidenceContextCompatible(evidence)) return profile;
+
+  const events = new Set(evidence.events);
+  const behavior: BehaviorBindings = { ...profile.behavior };
+  let hookPolicy = profile.hookPolicy;
+
+  if (events.has("agent/pre-step")) {
+    behavior.sessionStart = plugin("agent/pre-step");
+    behavior.workflowState = plugin("agent/pre-step");
+  }
+  if (events.has("shell/env")) {
+    behavior.shellIdentity = config("DSH_PHRONIA_CONTEXT_ID");
+  }
+  if (events.has("tools/pre-execute")) {
+    behavior.subagentContext = plugin("tools/pre-execute");
+    // `ask` is an approval gate, not a verified hard deny; keep it in the
+    // inject bucket so `task.dispatchAdmission` never overclaims `block`.
+    hookPolicy =
+      evidence.capabilities.dispatchAdmission === "block" ? "block" : "inject";
+  }
+
+  return { ...profile, behavior, hookPolicy };
 }
 
 export function validateCapabilities(): MatrixViolation[] {

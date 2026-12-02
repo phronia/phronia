@@ -77,6 +77,31 @@ machine).
 - `phronia context` writes the handshake with
   `request.platform.adapterId ?? adapterForRuntime(platform).id`.
 
+**Runtime plugin evidence (dsh Phase 1)**
+
+A host plugin proves capability separately from shim invocation. `@phronia/dsh`
+writes `.phronia/.runtime/harness/dsh.plugin.json` on its first successful
+context call. The record carries `platform`, `adapterId`, `harnessVersion`,
+`plugin { id, version, apiVersion, contextSchemaVersion }`, `events`,
+`capabilities`, and `at` — never prompt or task text.
+
+Core reads it through `readHostEvidence(root, platform)` and
+`resolveCapabilities(platform, adapterId, evidence)`:
+
+- no evidence, adapter mismatch, or context-schema mismatch -> the static
+  fail-closed profile is returned unchanged;
+- `agent/pre-step` -> `plugin` mechanism for `sessionStart` and
+  `workflowState`;
+- `shell/env` -> `config("DSH_PHRONIA_CONTEXT_ID")` for `shellIdentity`;
+- `tools/pre-execute` -> `plugin` for `subagentContext`, with `hookPolicy`
+  `block` only for a verified `dispatchAdmission: "block"` (Phase 2).
+
+`featureStatus` accepts the same evidence and reports
+`requires @phronia/dsh <event>` plus the explicit install command when the
+event is absent. `doctor` reports plugin presence, evidence age/staleness, and
+adapter/context schema drift; it never upgrades capability from a handshake
+alone.
+
 **Templates**
 
 ```
