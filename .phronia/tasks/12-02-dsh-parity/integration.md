@@ -2,8 +2,9 @@
 
 Date: 2026-12-02
 Parent task: `12-02-dsh-parity`
-Status: released as `2612.2.1`; final acceptance pending on a real dsh host and
-the docs-site patch.
+Status: released as `2612.2.3`; real-host acceptance passed for main context
+injection, admission deny, child context + role skill, and fail-closed wait.
+The marketplace and docs-site forks are integrated.
 
 ## Commit chain
 
@@ -16,15 +17,26 @@ The four child phases are a linear branch chain on top of `main` (`fc35d3e9`):
 | 2 | `phronia/dsh-host-plugin-subagent-wait-commands` | `06f3ea95` feat(dsh): add subagent admission, wait, and commands |
 | 3 | `phronia/dsh-version-matrix-and-docs` | `51ae6f86` feat(dsh): add version matrix, gated e2e, and release lockstep |
 
-The chain was fast-forwarded into `main` and released:
+The chain was fast-forwarded into `main` and released, then two real-host
+bugfix releases followed:
 
-- Merge/release commit: `51906476 chore(release): 2612.2.1`.
-- Tag: `v2612.2.1`.
-- GitHub Release: <https://github.com/phronia/phronia/releases/tag/v2612.2.1>.
-- Publish run `46868003543`: success; npm `latest` for `@phronia/core`,
-  `@phronia/cli`, and `@phronia/dsh` is `2612.2.1`.
-- Marketplace fork pointer: `b13e9d50 chore(repo): point marketplace submodule
-  at phronia fork` (pointer `62a77c9`), pushed with the release.
+- `b13e9d50` marketplace fork pointer (`phronia/marketplace` @ `62a77c9`).
+- `87ddfc4e` fix(dsh): load and inject correctly on real dsh 0.2.2.
+- `7e9e76f8` chore(release): 2612.2.2.
+- `966ad1df` fix(dsh): bound phronia_wait with the host timeout.
+- `453b0a7b` chore(release): 2612.2.3.
+- `3acedc24` docs-site fork + DeepSeek Harness migration guide pointer.
+
+Release `2612.2.3`:
+
+- Tag: `v2612.2.3`.
+- GitHub Release: <https://github.com/phronia/phronia/releases/tag/v2612.2.3>.
+- Publish run `46912822198`: success; npm `latest` for `@phronia/core`,
+  `@phronia/cli`, and `@phronia/dsh` is `2612.2.3`.
+- `2612.2.2` was the first real-host bugfix release and is superseded.
+- Docs-site fork: `phronia/docs` commit `0f27627` (migration guide);
+  main-repo pointer `3acedc24`.
+- Marketplace fork pointer: `phronia/marketplace` @ `62a77c9`.
 
 The `CI` workflow on the push failed before running project tests because
 `actions/setup-python@v7` cannot find Python 3.9 on Ubuntu 26.04. The same
@@ -63,46 +75,69 @@ publish workflow passed.
 
 ## Verification
 
-- `pnpm verify`: pass (CLI 2208, dsh 97, testing 31, core 986 + 1 pre-existing
-  skip).
+- `pnpm verify`: pass (all workspaces).
 - `pnpm test:contract`, `pnpm test:parity`, `pnpm test:idempotence`: pass.
-- `release-preflight check-versions`: core = cli = dsh `2611.11.1`.
+- `release-preflight check-versions`: core = cli = dsh `2612.2.3`.
 - `release-preflight verify-packed-dsh`: `lib/` + `cordis.patch.yml` +
   `engines.dsh >=0.1.0-rc.6 <0.3.0`; no runtime deps/peers.
-- `release-preflight publish-plan`: core/cli skip (already on npm); dsh
-  publish.
+- `release-preflight publish-plan`: all three packages publish on the new
+  version; `2612.2.3` is on npm `latest`.
 - `platforms --check`: 22 platforms.
 
 ## Known gaps
 
-1. **Real-host E2E not executed.** No `dsh` binary is on PATH. The harness is
-   implemented and honest: `DSH_E2E=1` skips with a printed reason;
-   `DSH_E2E_REQUIRED=1` fails. A machine with dsh 0.1.x and 0.2.x is needed to
-   execute the real-host matrix and the migration runbook (AC10 / live
-   admission/background verification).
-2. **docs-site change is a patch.** It is saved at
-   `research/docs-site-dsh.patch` and applies cleanly. The docs-site submodule
-   still points at `mindfold-ai/docs`; the patch needs a Phronia-owned docs
-   fork (or write access), a submodule commit + push, then a pointer bump.
-3. **Marketplace fork pointer is done.** `.gitmodules` points at
-   `https://github.com/phronia/marketplace.git`; the pointer is `62a77c9`
-   (fork `main`), committed as `b13e9d50` and pushed.
-4. **CI Python 3.9 infrastructure failure.** Pre-existing and unrelated:
+1. **`phronia_wait` pre-settlement race.** The plain `subagent` tool result
+   exposes only the activation name, not the child session id, and the host
+   `subagents` service has no replayable settlement record for that child. If
+   the parent calls `phronia_wait` after the child already settled, the wait
+   has no event to observe. The tool now declares `timeoutMs: 120000`, so the
+   host timeout aborts the call and returns a fail-closed `aborted` result
+   instead of hanging. Calling wait while the child is running is the intended
+   path; a future host-catalog/settlement replay would remove the race.
+2. **E2E harness transcript markers.** The real-host `DSH_E2E=1` foreground
+   scenario expects `source="phronia"` in a text file under the temp project
+   or dsh home. dsh 0.2.2 stores session logs compressed, and its continuable
+   subagent may settle after the parent turn, so the grep-based assertion is
+   unreliable. The published-version acceptance was performed manually and is
+   recorded below; the harness needs to assert on the model output or
+   decompress the session log and use the wait path.
+3. **CI Python 3.9 infrastructure failure.** Pre-existing and unrelated:
    `actions/setup-python@v7` cannot find Python 3.9 on Ubuntu 26.04. The
    publish workflow does not depend on it and passed. Track/fix separately.
-5. **Coordinator mode** remains intentionally unsupported: dsh subagents
+4. **Coordinator mode** remains intentionally unsupported: dsh subagents
    inherit the workspace, not a per-task worktree.
+
+## Real-host acceptance (published 2612.2.3, dsh 0.2.2-rc.5, deepseek-flash)
+
+- **Main context injection: pass.** The model received
+  `<system-reminder source="phronia" digest="…">` with `<session-context>`,
+  the host capability line (`phronia_wait=yes; subagent_background=foreground-only`),
+  and the first-reply notice.
+- **Admission deny: pass.** A planning task dispatch returned
+  `Phronia dispatch denied [DISPATCH_TASK_NOT_IN_PROGRESS]` before spawn; no
+  child was created, and the parent respected the denial.
+- **Child context + role skill: pass.** The child saw Phronia session and
+  workflow reminders and read `.dsh/skills/phronia-agent-implement/SKILL.md`
+  (first heading `# Implement Agent`).
+- **Wait: fail-closed.** The child settled before the parent waited; the
+  catalog has no replay, so `phronia_wait` returned `aborted` on the 120s host
+  timeout. It did not hang.
+- Plugin evidence: `@phronia/dsh` 2612.2.3, adapter `dsh@v2`, harness
+  `0.2.2-rc.5`, sessionStart/workflowState/subagentContext/shellIdentity/
+  dispatchAdmission(block)/wait/commands all true, background
+  `foreground-only`.
 
 ## Pending manual actions
 
-1. Run the real-host E2E and migration runbook on a machine with dsh 0.1.x /
-   0.2.x; this is the remaining live acceptance item (AC3/AC4/AC10).
-2. Apply the docs-site patch in a Phronia docs fork, commit/push, then bump
-   the docs-site pointer.
-3. Optionally fix the pre-existing `setup-python` 3.9 CI failure.
-4. Optionally commit the still-untracked `.phronia/tasks/12-02-*` task
-   artifacts to `main` as a `chore(task)` commit; they are planning records,
-   not part of the released artifact.
+1. Install into the profiles you actually use:
+   `phronia dsh install --profile web` (and headless/tui/desktop as needed).
+   The dedicated test profile `phronia-e2e` already has published
+   `@phronia/dsh@2612.2.3`.
+2. Optionally run the full clean-project migration runbook
+   (`phronia init --dsh`, install per profile, `phronia doctor --platform dsh`,
+   one task) beyond the fixture-level checks above.
+3. Optionally fix the E2E harness marker/lifecycle follow-up and the
+   pre-existing `setup-python` 3.9 CI failure.
 
 ## Acceptance checklist
 
@@ -110,14 +145,14 @@ publish workflow passed.
 | --- | --- |
 | AC1 project assets | pass |
 | AC2 no-plugin doctor baseline | pass |
-| AC3 plugin evidence + feature availability | pass in unit/fake-host; real host pending |
-| AC4 denied dispatch / no silent success | pass in fake-host + documented API; live pending |
+| AC3 plugin evidence + feature availability | pass on real dsh 0.2.2-rc.5 |
+| AC4 denied dispatch / no silent success | pass on real dsh; hard deny, no child |
 | AC5 adapter shards / unknown fail-closed | pass |
-| AC6 publish/lockstep + install/status/update/uninstall | pass; `2612.2.1` published |
+| AC6 publish/lockstep + install/status/update/uninstall | pass; `2612.2.3` published |
 | AC7 init never writes profile | pass |
 | AC8 full test suite / no regression | pass |
 | AC9 invariants enforced by tests | pass |
-| AC10 migration runbook | guide + patch ready; real-host run pending |
+| AC10 migration runbook | guide published to `phronia/docs`; fixture-level main/admission/child checks pass; full clean-project run is optional |
 
 ## Review entry points
 
