@@ -1,0 +1,5 @@
+{"file": ".phronia/spec/cli/unit-test/conventions.md", "reason": "Unit test conventions"}
+{"file": ".phronia/spec/cli/unit-test/integration-patterns.md", "reason": "Gated E2E and fixture patterns"}
+{"file": ".phronia/spec/cli/backend/quality-guidelines.md", "reason": "Quality gates"}
+{"file": ".phronia/spec/cli/backend/release-process.md", "reason": "Release preflight and publish invariants"}
+{"file": ".phronia/spec/cli/backend/platform-integration.md", "reason": "Cross-platform regression"}

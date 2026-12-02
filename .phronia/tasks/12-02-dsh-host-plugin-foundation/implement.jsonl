@@ -1,0 +1,8 @@
+{"file": ".phronia/spec/cli/backend/platform-integration.md", "reason": "Platform delivery classes and plugin/hook boundaries"}
+{"file": ".phronia/spec/cli/backend/adapter-generations.md", "reason": "Adapter identity, shard ranges, handshake, and capability overrides"}
+{"file": ".phronia/spec/cli/backend/release-process.md", "reason": "Release lockstep and publish gates for the new package"}
+{"file": ".phronia/spec/cli/backend/workflow-state-contract.md", "reason": "Per-turn workflow-state contract and cross-platform invariants"}
+{"file": ".phronia/spec/cli/backend/filesystem-safety.md", "reason": "Project-root boundaries and explicit profile-write rules"}
+{"file": ".phronia/tasks/12-02-dsh-parity/research/dsh-host-surface.md", "reason": "DSH Cordis plugin API, services, events, and version drift"}
+{"file": ".phronia/tasks/12-02-dsh-parity/research/phronia-compat-layer.md", "reason": "Existing adapter, handshake, context, and feature architecture"}
+{"file": ".phronia/tasks/12-02-dsh-parity/research/zcode-parity-audit.md", "reason": "ZCode bridge and parity reference"}

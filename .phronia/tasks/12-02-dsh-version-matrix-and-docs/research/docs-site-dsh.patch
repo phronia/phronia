@@ -1,0 +1,137 @@
+diff --git a/advanced/migrate-zcode-to-dsh.mdx b/advanced/migrate-zcode-to-dsh.mdx
+new file mode 100644
+index 0000000..c9a7e2e
+--- /dev/null
++++ b/advanced/migrate-zcode-to-dsh.mdx
+@@ -0,0 +1,106 @@
++---
++title: 'Migrating from ZCode to DeepSeek Harness'
++---
++
++## Migrating from ZCode to DeepSeek Harness
++
++DeepSeek Harness (dsh) reaches ZCode-level integration through a **profile-scoped plugin** plus project assets. ZCode uses a project-local plugin and process hooks; dsh has no project-level plugin install, so the two live at different layers. You can keep both configured during the migration and remove ZCode only after dsh is verified.
++
++This guide keeps the migration reversible. Nothing here publishes, deletes task data, or writes a dsh profile without an explicit command.
++
++### Before you start
++
++- Phronia CLI installed (`phronia --version`).
++- A supported dsh host: `0.1.x` (`dsh@v1`) or `0.2.x` (`dsh@v2`). A version outside these ranges is reported as `unsupported`, never silently reused.
++- The profiles you actually use (`web`, `headless`, `tui`, `desktop`). Each profile is installed separately.
++
++### 1. Keep both projects and add dsh assets
++
++Keep `.zcode/` and `.phronia/` in place. Add the dsh project assets:
++
++```bash
++phronia init --dsh
++```
++
++This writes `.dsh/skills/` entry and child role skills and the shared `.agents/skills/` layer. It does **not** touch a dsh profile. The command prints the profile install command for the next step.
++
++If the project is already initialized, `phronia update` adds the dsh assets without removing `.zcode/`.
++
++### 2. Install the plugin per profile
++
++Install `@phronia/dsh` into each profile you use:
++
++```bash
++phronia dsh install --profile web
++phronia dsh install --profile headless
++# repeat for tui / desktop only if you use them
++```
++
++The install is idempotent: an already-present plugin is updated, not duplicated. Preview without writing a profile with `phronia dsh install --profile web --dry-run`. Use `phronia dsh update --profile <name>` to refresh an existing install and `phronia dsh uninstall --profile <name>` to remove it.
++
++:::note
++`phronia init` never writes a dsh profile. Profile installation is always this explicit command (or the opt-in `--with-dsh-plugin` flag during init).
++:::
++
++### 3. Restart dsh and verify with doctor
++
++Restart dsh so the profile change loads. Then verify the plugin evidence and feature availability:
++
++```bash
++phronia doctor --platform dsh
++phronia dsh status --profile web
++```
++
++A healthy result shows:
++
++- the selected adapter (`dsh@v1` or `dsh@v2`) with status `ok`;
++- plugin evidence present in `.phronia/.runtime/harness/dsh.plugin.json`;
++- `context.sessionStart`, `context.workflowState`, `context.shellIdentity`, and `context.subagent` available;
++- the dispatch admission policy (`block` only when the host proves a deny; otherwise `inject`) and background mode (`supported` or `foreground-only`).
++
++If doctor reports plugin absence, the profile did not load the plugin: re-run step 2 and restart dsh. If it reports `schema-drift`, the installed plugin's adapter does not match the detected host; update the plugin in every used profile.
++
++### 4. Run one low-risk task
++
++Start a small task in dsh and confirm the four push paths:
++
++1. **Session start** — the main session receives the Phronia context reminder without loading a skill manually.
++2. **Per-turn state** — the workflow breadcrumb updates as the task status changes.
++3. **Dispatch admission** — an invalid implement/check dispatch (for example, a task that is not `in_progress`) is denied or requires approval instead of silently starting a child.
++4. **Wait (when supported)** — a background child settles through `phronia_wait`; when the host is `foreground-only`, the workflow dispatches foreground and never calls the wait tool.
++
++Child agents receive their task context at their own first step. The role-skill pull prelude remains the fallback when the plugin is absent.
++
++### 5. Remove ZCode when ready
++
++Only after step 4 passes:
++
++```bash
++phronia update          # keep project assets current
++rm -rf .zcode           # remove the ZCode configuration directory
++```
++
++Run `phronia update --dry-run` afterward. Project uninstall **never** removes a profile plugin: `.phronia/` and the dsh profile are separate surfaces.
++
++### Rollback
++
++Roll back the host integration without touching project data:
++
++```bash
++phronia dsh uninstall --profile <profile>
++```
++
++Restart dsh. Without the plugin, dsh falls back to foreground dispatch and the pull-based role skills; `.phronia/` stays valid. If you removed `.zcode` too early, restore it from version control (or re-run `phronia init --zcode`) and re-run `phronia doctor --platform zcode`.
++
++To roll back only one profile, remove the plugin from that profile and leave the others installed.
++
++### Version and support matrix
++
++| Harness | Adapter | Background dispatch | Notes |
++| --- | --- | --- | --- |
++| `0.1.x` | `dsh@v1` | supported | Plugin API 0.1.x |
++| `0.2.0.x` | `dsh@v2` | supported | `run_in_background` still present |
++| `>=0.2.1` | `dsh@v2` | foreground-only | The plugin does not drive the newer yield/notify path |
++| anything else | — | unknown | `unsupported`; stay on project assets and foreground dispatch |
++
++The adapter range and the plugin's `engines.dsh` are the same union, so a host outside it is reported instead of guessed.
+diff --git a/advanced/multi-platform.mdx b/advanced/multi-platform.mdx
+index 94cd082..3851e5a 100644
+--- a/advanced/multi-platform.mdx
++++ b/advanced/multi-platform.mdx
+@@ -282,7 +282,7 @@ Trellis also ships configurators for platforms not covered by the capability mat
+ - **Grok Build** (`--grok`): writes `.grok/skills/`, `.grok/commands/`, `.grok/agents/`. Sub-agents are dispatched with `spawn_subagent`. No hook integration.
+ - **Kimi Code** (`--kimi`): writes skills to `.kimi-code/skills/` plus the shared `.agents/skills/` layer; entry points are invoked as `/skill:trellis-{name}`. No project-level hooks (Kimi only supports a user-level `~/.kimi-code/config.toml`).
+ - **Snow CLI** (`--snow`): writes `.snow/skills/`, `.snow/commands/`, `.snow/agents/`, and `.snow/hooks/` (Python hooks emit `additionalContext` JSON for session / user / sub-agent events).
+-- **DeepSeek Harness** (`--dsh`): writes `.dsh/skills/` (user-invocable entry skills) plus the shared `.agents/skills/` layer; the agent loads skills by name through its skill-loader tool. No hook integration and no project-level sub-agent surface, so implement / check run inline in the main session.
++- **DeepSeek Harness** (`--dsh`): writes `.dsh/skills/` (user-invocable entry skills) and `.dsh/skills/phronia-agent-{implement,check,research}/SKILL.md` (child-only native sub-agent roles) plus the shared `.agents/skills/` layer. The no-plugin baseline is pull-based. The optional profile-scoped `@phronia/dsh` plugin upgrades the main session with `agent/pre-step` context, per-turn workflow state, `tools/pre-execute` dispatch admission, child first-step context, `phronia_wait`, `/phronia-*` commands, and `DSH_PHRONIA_CONTEXT_ID` shell identity. Supported harness versions are `dsh@v1` (0.1.x) and `dsh@v2` (0.2.x); background dispatch is supported on 0.1.x/0.2.0.x and foreground-only on >=0.2.1. Install per profile with `phronia dsh install --profile <name>`; see [Migrating from ZCode to DeepSeek Harness](/advanced/migrate-zcode-to-dsh).
+ 
+ Beyond the 22 configured platforms, Trellis can be consumed by any AI coding agent that follows the `.agents/skills/` convention (the [agentskills.io](https://agentskills.io) standard). Codex writes its skills there, and the files are directly usable by other agents in that ecosystem (Amp, Cline, Deep Agents, Firebender, Warp, and more). On those platforms you manage Trellis through the `.trellis/` core plus whatever prelude file the agent reads.
+ 
+diff --git a/docs.json b/docs.json
+index d9d13b7..be7e656 100644
+--- a/docs.json
++++ b/docs.json
+@@ -293,6 +293,7 @@
+                   "advanced/custom-spec-template-marketplace",
+                   "advanced/configuration",
+                   "advanced/multi-platform",
++                  "advanced/migrate-zcode-to-dsh",
+                   "advanced/appendix-a",
+                   "advanced/appendix-b",
+                   "advanced/appendix-c",

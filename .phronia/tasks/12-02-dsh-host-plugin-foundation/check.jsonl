@@ -1,0 +1,6 @@
+{"file": ".phronia/spec/cli/unit-test/conventions.md", "reason": "Unit test conventions for the plugin and core"}
+{"file": ".phronia/spec/cli/unit-test/integration-patterns.md", "reason": "Integration and fake-host patterns"}
+{"file": ".phronia/spec/cli/backend/quality-guidelines.md", "reason": "Quality gates"}
+{"file": ".phronia/spec/cli/backend/filesystem-safety.md", "reason": "Safe writes and no profile writes from init"}
+{"file": ".phronia/spec/cli/backend/release-process.md", "reason": "Release preflight"}
+{"file": ".phronia/spec/cli/backend/platform-integration.md", "reason": "Cross-platform regression"}

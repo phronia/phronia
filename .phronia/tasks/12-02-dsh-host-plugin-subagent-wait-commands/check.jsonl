@@ -1,0 +1,5 @@
+{"file": ".phronia/spec/cli/unit-test/conventions.md", "reason": "Unit test conventions"}
+{"file": ".phronia/spec/cli/unit-test/integration-patterns.md", "reason": "Fake-host and e2e patterns"}
+{"file": ".phronia/spec/cli/backend/quality-guidelines.md", "reason": "Quality gates"}
+{"file": ".phronia/spec/cli/backend/filesystem-safety.md", "reason": "Safe command writes"}
+{"file": ".phronia/spec/cli/backend/platform-integration.md", "reason": "Cross-platform regression"}

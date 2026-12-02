@@ -1,0 +1,7 @@
+{"file": ".phronia/tasks/12-02-dsh-parity/research/dsh-host-surface.md", "reason": "DSH tools/pre-execute, subagent settlement, and command APIs"}
+{"file": ".phronia/tasks/12-02-dsh-parity/research/phronia-compat-layer.md", "reason": "Runtime evidence overlay and feature gates"}
+{"file": ".phronia/tasks/12-02-dsh-parity/research/zcode-parity-audit.md", "reason": "ZCode parity target for admission, context, and commands"}
+{"file": ".phronia/spec/cli/backend/platform-integration.md", "reason": "Platform class rules and prelude/dispatch contracts"}
+{"file": ".phronia/spec/cli/backend/workflow-state-contract.md", "reason": "Dispatch and workflow-state invariants"}
+{"file": ".phronia/spec/cli/backend/adapter-generations.md", "reason": "Adapter/evidence gating"}
+{"file": ".phronia/spec/cli/backend/filesystem-safety.md", "reason": "Command write boundaries"}

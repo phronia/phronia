@@ -1,0 +1,6 @@
+{"file": ".phronia/spec/cli/unit-test/conventions.md", "reason": "Unit test conventions for core, CLI, and plugin tests"}
+{"file": ".phronia/spec/cli/unit-test/integration-patterns.md", "reason": "Integration and fixture patterns for gated dsh e2e tests"}
+{"file": ".phronia/spec/cli/backend/quality-guidelines.md", "reason": "Quality gates and review expectations"}
+{"file": ".phronia/spec/cli/backend/filesystem-safety.md", "reason": "Safe writes, project-root boundaries, and no profile writes from init"}
+{"file": ".phronia/spec/cli/backend/release-process.md", "reason": "Release preflight and lockstep checks for the new package"}
+{"file": ".phronia/spec/cli/backend/platform-integration.md", "reason": "Cross-platform regression and capability-matrix consistency"}

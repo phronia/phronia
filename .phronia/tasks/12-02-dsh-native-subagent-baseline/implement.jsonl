@@ -1,0 +1,6 @@
+{"file": ".phronia/spec/cli/backend/platform-integration.md", "reason": "Platform class rules, prelude contract, and dsh tables"}
+{"file": ".phronia/spec/cli/backend/configurator-shared.md", "reason": "Neutral resolvers, shared skill rendering, and pull-based prelude macros"}
+{"file": ".phronia/spec/cli/backend/adapter-generations.md", "reason": "Adapter shards, semver ranges, and capability overrides"}
+{"file": ".phronia/spec/cli/backend/workflow-state-contract.md", "reason": "Per-turn workflow-state contract and cross-platform invariants"}
+{"file": ".phronia/tasks/12-02-dsh-parity/research/zcode-parity-audit.md", "reason": "ZCode reference capabilities for dsh parity"}
+{"file": ".phronia/tasks/12-02-dsh-parity/research/trellis-dsh-beta.md", "reason": "Trellis dsh role-skill and identity implementation to adapt"}

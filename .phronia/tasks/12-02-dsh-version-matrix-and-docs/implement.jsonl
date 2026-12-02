@@ -1,0 +1,6 @@
+{"file": ".phronia/spec/cli/backend/adapter-generations.md", "reason": "Version shards, fixtures, handshake drift, and no-fallback rules"}
+{"file": ".phronia/spec/cli/backend/release-process.md", "reason": "Two-package lockstep to extend to three packages"}
+{"file": ".phronia/spec/cli/backend/platform-integration.md", "reason": "Final platform tables and docs consistency"}
+{"file": ".phronia/tasks/12-02-dsh-parity/research/dsh-host-surface.md", "reason": "DSH version/API matrix and E2E host assumptions"}
+{"file": ".phronia/tasks/12-02-dsh-parity/research/phronia-compat-layer.md", "reason": "Adapter/handshake/feature architecture"}
+{"file": ".phronia/spec/docs-site/docs/index.md", "reason": "Docs-site update and submodule ordering rules"}

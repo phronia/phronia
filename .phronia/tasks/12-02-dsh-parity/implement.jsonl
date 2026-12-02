@@ -1,0 +1,10 @@
+{"file": ".phronia/spec/cli/backend/platform-integration.md", "reason": "Platform registration and class-1/2/3 delivery rules; dsh tables and prelude contract"}
+{"file": ".phronia/spec/cli/backend/adapter-generations.md", "reason": "Adapter shard, semver range, handshake, and capability override rules"}
+{"file": ".phronia/spec/cli/backend/configurator-shared.md", "reason": "Shared resolvers, neutral rendering, and pull-based prelude macros"}
+{"file": ".phronia/spec/cli/backend/workflow-state-contract.md", "reason": "Per-turn workflow-state breadcrumb contract and cross-platform invariants"}
+{"file": ".phronia/spec/cli/backend/release-process.md", "reason": "Version lockstep and publish gates for adding @phronia/dsh"}
+{"file": "docs/adr/0005-platform-model-and-quality.md", "reason": "Capability matrix, harness version axis, and quality model decisions"}
+{"file": ".phronia/tasks/12-02-dsh-parity/research/zcode-parity-audit.md", "reason": "ZCode capability inventory used as the parity target"}
+{"file": ".phronia/tasks/12-02-dsh-parity/research/trellis-dsh-beta.md", "reason": "Trellis beta dsh implementation and what to keep or reject"}
+{"file": ".phronia/tasks/12-02-dsh-parity/research/dsh-host-surface.md", "reason": "DSH plugin API, events, tools, subagents, install scope, and version drift"}
+{"file": ".phronia/tasks/12-02-dsh-parity/research/phronia-compat-layer.md", "reason": "Existing Phronia adapter/handshake/context/feature architecture to extend"}

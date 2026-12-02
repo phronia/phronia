@@ -1,0 +1,31 @@
+{
+  "id": "dsh-parity",
+  "name": "dsh-parity",
+  "title": "DeepSeek Harness parity with ZCode",
+  "description": "Bring DeepSeek Harness (dsh) to ZCode-level workflow support using a layered terminal-state architecture: native subagent baseline, profile-scoped @phronia/dsh Cordis plugin, runtime capability overlay, version shards, and no debt-prone shortcuts.",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": "cli",
+  "priority": "P1",
+  "creator": "jingd2",
+  "assignee": "jingd2",
+  "createdAt": "2026-12-02",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "12-02-dsh-native-subagent-baseline",
+    "12-02-dsh-host-plugin-foundation",
+    "12-02-dsh-host-plugin-subagent-wait-commands",
+    "12-02-dsh-version-matrix-and-docs"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}
