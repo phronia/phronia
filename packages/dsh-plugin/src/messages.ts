@@ -234,7 +234,8 @@ export function injectPhroniaDecision(
 ): unknown {
   if (rendered.length === 0) return decision;
   const record = asRecord(decision);
-  if (!record || record.kind !== "enter" || !Array.isArray(record.messages)) {
+  if (!record) return decision;
+  if (record.kind !== "enter" || !Array.isArray(record.messages)) {
     return decision;
   }
   const cleaned = stripPhroniaMessages(record.messages);
