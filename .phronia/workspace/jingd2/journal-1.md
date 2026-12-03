@@ -217,3 +217,26 @@ Implemented Phronia-owned phronia_dispatch and phronia_wait backed by a global s
 ### Next Steps
 
 - Optional: archive older 12-02 dsh parity tasks after explicit confirmation.
+
+
+## Session 8: dsh plugin lifecycle, host facts, and project gating
+<!-- phronia-session: v=2 fp=c95722cdb754b141 -->
+
+**Date**: 2026-12-03
+**Task**: dsh plugin lifecycle, host facts, and project gating
+**Package**: cli
+**Branch**: `main`
+
+### Summary
+
+Add profile auto-discovery and read-only update checks to phronia dsh; record real dsh harness versions and keep unknown-identity evidence; gate every dsh plugin surface per session so non-.phronia workspaces stay inert.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `21e9e5d3` | feat(dsh): profile-aware plugin lifecycle and per-session activation |
+
+### Status
+
+[OK] **Completed**
