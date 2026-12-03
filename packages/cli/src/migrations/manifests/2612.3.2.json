@@ -1,0 +1,9 @@
+{
+  "version": "2612.3.2",
+  "description": "dsh plugin lifecycle, host facts, and per-session activation",
+  "breaking": false,
+  "recommendMigrate": false,
+  "changelog": "- `phronia dsh install/update/check` discover `$DSH_HOME` profiles, default to Phronia-enabled profiles, support `--all`, and update with `--latest`.\n- `phronia dsh status/check` treat the Electron-owned `desktop` profile as read-only and report per-profile management.\n- `@phronia/dsh` records the real dsh harness version through the app-boot package; core keeps capability evidence from plugins that report an unknown adapter identity.\n- All dsh plugin surfaces are gated per session, so workspaces without `.phronia` get no context, shell identity, evidence, dispatch, or wait behavior.",
+  "migrations": [],
+  "notes": "No migration required."
+}

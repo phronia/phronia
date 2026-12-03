@@ -1,6 +1,6 @@
 {
   "name": "@phronia/dsh",
-  "version": "2612.3.1",
+  "version": "2612.3.2",
   "description": "Phronia host bridge for DeepSeek Harness (dsh): profile-scoped context injection, shell identity, and runtime evidence",
   "type": "module",
   "main": "./lib/index.js",
