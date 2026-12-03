@@ -3,6 +3,11 @@
 Intent recorded for Phase 3.3. Do not apply this file directly from the code
 task; sync through `phronia task spec plan|commit` after integration.
 
+## Target files
+
+- .phronia/spec/cli/backend/commands-dsh.md
+- .phronia/spec/cli/backend/adapter-generations.md
+
 ## `.phronia/spec/cli/backend/commands-dsh.md`
 
 Add to **Target selection**:

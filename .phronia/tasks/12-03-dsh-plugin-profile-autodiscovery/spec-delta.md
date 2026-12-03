@@ -3,6 +3,11 @@
 Intent for Phase 3.3. Sync through `phronia task spec plan|commit` after
 integration; do not commit `.phronia/spec/**` from the code task.
 
+## Target files
+
+- .phronia/spec/cli/backend/commands-dsh.md (new)
+- .phronia/spec/cli/backend/index.md
+
 ## Add file: `.phronia/spec/cli/backend/commands-dsh.md`
 
 Create the guide with this content:

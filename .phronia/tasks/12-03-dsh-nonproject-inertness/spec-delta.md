@@ -3,6 +3,10 @@
 Intent for Phase 3.3. Sync through `phronia task spec plan|commit` after
 integration; do not commit `.phronia/spec/**` from this code task.
 
+## Target files
+
+- .phronia/spec/cli/backend/adapter-generations.md
+
 ## `.phronia/spec/cli/backend/adapter-generations.md`
 
 Add a **Host-plugin activation** subsection:
