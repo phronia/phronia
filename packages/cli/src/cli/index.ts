@@ -13,6 +13,7 @@ import { runContextCommand } from "../commands/context.js";
 import { runHookCommand } from "../commands/hook.js";
 import { runDoctorCommand, runZcodeDetectCommand } from "../commands/doctor.js";
 import {
+  runDshCheckCommand,
   runDshInstallCommand,
   runDshStatusCommand,
   runDshUninstallCommand,
@@ -1240,19 +1241,23 @@ const dshCommand = program
 
 dshCommand
   .command("install")
-  .description("Install @phronia/dsh into one or more dsh profiles")
+  .description(
+    "Install @phronia/dsh into dsh profiles (default: every profile that declares it)",
+  )
   .option(
     "--profile <name>",
     "dsh profile to install into (repeatable)",
     (value: string, previous: string[] = []) => [...previous, value],
     [],
   )
+  .option("--all", "Install into every profile under $DSH_HOME/profiles")
   .option("--dry-run", "Print the commands without modifying a profile")
   .option("--force", "Re-add even when the plugin is already listed")
   .action((options: Record<string, unknown>) => {
     const exitCode = runDshInstallCommand({
       cwd,
       profiles: (options.profile as string[]) ?? [],
+      all: Boolean(options.all),
       dryRun: Boolean(options.dryRun),
       force: Boolean(options.force),
     });
@@ -1269,30 +1274,36 @@ dshCommand
     (value: string, previous: string[] = []) => [...previous, value],
     [],
   )
+  .option("--all", "Also query every profile under $DSH_HOME/profiles")
   .option("--no-probe", "Skip the `dsh --version` probe")
   .action((options: Record<string, unknown>) => {
     process.exitCode = runDshStatusCommand({
       cwd,
       json: Boolean(options.json),
       profiles: (options.profile as string[]) ?? [],
+      all: Boolean(options.all),
       probe: options.probe !== false,
     });
   });
 
 dshCommand
   .command("update")
-  .description("Update @phronia/dsh in one or more dsh profiles")
+  .description(
+    "Update @phronia/dsh in dsh profiles (default: every profile that declares it)",
+  )
   .option(
     "--profile <name>",
     "dsh profile to update (repeatable)",
     (value: string, previous: string[] = []) => [...previous, value],
     [],
   )
+  .option("--all", "Update every profile under $DSH_HOME/profiles")
   .option("--dry-run", "Print the commands without modifying a profile")
   .action((options: Record<string, unknown>) => {
     const exitCode = runDshUpdateCommand({
       cwd,
       profiles: (options.profile as string[]) ?? [],
+      all: Boolean(options.all),
       dryRun: Boolean(options.dryRun),
     });
     if (exitCode !== 0) process.exitCode = exitCode;
@@ -1307,12 +1318,34 @@ dshCommand
     (value: string, previous: string[] = []) => [...previous, value],
     [],
   )
+  .option("--all", "Remove from every profile under $DSH_HOME/profiles")
   .option("--dry-run", "Print the commands without modifying a profile")
   .action((options: Record<string, unknown>) => {
     const exitCode = runDshUninstallCommand({
       cwd,
       profiles: (options.profile as string[]) ?? [],
+      all: Boolean(options.all),
       dryRun: Boolean(options.dryRun),
+    });
+    if (exitCode !== 0) process.exitCode = exitCode;
+  });
+
+dshCommand
+  .command("check")
+  .description("Check installed @phronia/dsh versions against the published latest")
+  .option("--json", "Output machine-readable JSON")
+  .option(
+    "--profile <name>",
+    "dsh profile to check (repeatable)",
+    (value: string, previous: string[] = []) => [...previous, value],
+    [],
+  )
+  .option("--all", "Check every profile under $DSH_HOME/profiles")
+  .action(async (options: Record<string, unknown>) => {
+    const exitCode = await runDshCheckCommand({
+      profiles: (options.profile as string[]) ?? [],
+      all: Boolean(options.all),
+      json: Boolean(options.json),
     });
     if (exitCode !== 0) process.exitCode = exitCode;
   });

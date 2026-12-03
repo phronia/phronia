@@ -26,6 +26,7 @@ import type {
   ContextBridgeResult,
 } from "./context-bridge.js";
 import { findProjectRoot, runContextBridge } from "./context-bridge.js";
+import { cwdOf } from "./session-gate.js";
 import type { ResolvedDshPluginConfig } from "./config.js";
 import { diagnoseOnce, type DiagnosticSink } from "./diagnostics.js";
 import type { DshHandshakeMeta } from "./handshake.js";
@@ -115,6 +116,8 @@ export interface DispatchDeps {
   registry?: DispatchInjections;
   ledger?: SettlementLedger;
   provider?: string;
+  /** Session-gate observer; when present it is the single root authority. */
+  observeProjectRoot?: (sessionId: string, cwd: string) => string | null;
   writeEvidence?: (projectRoot: string, meta: DshHandshakeMeta) => void;
 }
 
@@ -236,12 +239,19 @@ export function createDispatchTool(
             "phronia_dispatch requires the calling agent's session id; use the native subagent tool",
         } satisfies DispatchToolResult;
       }
-      const cwd =
-        stringArg(header?.cwd) ??
-        stringArg(session?.cwd) ??
-        stringArg(agent?.cwd) ??
-        process.cwd();
-      const projectRoot = findProjectRoot(cwd, config.projectMarkers);
+      const cwd = cwdOf(rawExec);
+      if (cwd === null) {
+        return {
+          state: "unavailable",
+          role,
+          reason:
+            "the calling session has no working directory; phronia_dispatch cannot resolve a project root",
+        } satisfies DispatchToolResult;
+      }
+      const projectRoot =
+        deps.observeProjectRoot === undefined
+          ? findProjectRoot(cwd, config.projectMarkers)
+          : deps.observeProjectRoot(parentSessionId, cwd);
       if (!projectRoot) {
         return {
           state: "unavailable",

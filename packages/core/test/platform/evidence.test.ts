@@ -14,7 +14,9 @@ import {
 } from "../../src/platform/evidence.js";
 import {
   CAPABILITIES,
+  DSH_UNKNOWN_ADAPTER_ID,
   capabilitiesFor,
+  isUnknownDshAdapterId,
   resolveCapabilities,
 } from "../../src/platform/capabilities.js";
 import { featureStatus } from "../../src/platform/features.js";
@@ -152,6 +154,43 @@ describe("runtime capability overlay", () => {
       evidence({ adapterId: "dsh@v2" }),
     );
     expect(mismatched.behavior.sessionStart.kind).toBe("none");
+  });
+
+  it("applies evidence that claims no adapter identity", () => {
+    expect(isUnknownDshAdapterId(DSH_UNKNOWN_ADAPTER_ID)).toBe(true);
+    expect(isUnknownDshAdapterId("dsh@v2")).toBe(false);
+
+    const unknown = resolveCapabilities(
+      "dsh",
+      "dsh@v2",
+      evidence({ adapterId: DSH_UNKNOWN_ADAPTER_ID, harnessVersion: null }),
+    );
+    expect(unknown.behavior.sessionStart).toMatchObject({
+      kind: "plugin",
+      event: "agent/pre-step",
+    });
+    expect(unknown.behavior.shellIdentity).toMatchObject({
+      kind: "config",
+      detail: "DSH_PHRONIA_CONTEXT_ID",
+    });
+
+    expect(
+      featureStatus("dsh", "context.sessionStart", {
+        adapterId: "dsh@v2",
+        evidence: evidence({
+          adapterId: DSH_UNKNOWN_ADAPTER_ID,
+          harnessVersion: null,
+        }),
+      }),
+    ).toEqual({ id: "context.sessionStart", available: true });
+
+    // A known contradiction is still a mismatch, not an absent claim.
+    const conflicting = resolveCapabilities(
+      "dsh",
+      "dsh@v2",
+      evidence({ adapterId: "dsh@v1" }),
+    );
+    expect(conflicting.behavior.sessionStart.kind).toBe("none");
   });
 
   it("fails closed on an incompatible context schema", () => {

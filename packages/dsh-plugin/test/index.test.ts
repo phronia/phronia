@@ -121,13 +121,40 @@ describe("dsh plugin lifecycle", () => {
     apply(fake.ctx);
     expect([...fake.handlers.keys()]).toEqual(["subagent/end", "agent/pre-step"]);
     expect(fake.shellSpecs).toHaveLength(1);
-    expect(fake.shellSpecs[0].resolve({ agent: { session: { header: { id: "s1" } } } })).toEqual({
+    expect(
+      fake.shellSpecs[0].resolve({
+        agent: { session: { header: { id: "s1", cwd: root } } },
+      }),
+    ).toEqual({
       DSH_PHRONIA_CONTEXT_ID: "dsh_s1",
     });
     expect(fake.disposeCallbacks).toHaveLength(1);
     fake.disposeCallbacks[0]();
     for (const dispose of fake.disposers) {
       expect(dispose).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("keeps shell identity inert outside a .phronia project", () => {
+    const outside = fs.mkdtempSync(
+      path.join(os.tmpdir(), "phronia-dsh-outside-"),
+    );
+    try {
+      const fake = fakeContext();
+      apply(fake.ctx);
+      expect(
+        fake.shellSpecs[0].resolve({
+          agent: { session: { header: { id: "s1", cwd: outside } } },
+        }),
+      ).toEqual({});
+      // No cwd at all is also inert: the session cannot be proven a project.
+      expect(
+        fake.shellSpecs[0].resolve({
+          agent: { session: { header: { id: "s2" } } },
+        }),
+      ).toEqual({});
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
     }
   });
 

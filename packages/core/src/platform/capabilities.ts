@@ -627,13 +627,30 @@ export function capabilitiesFor(
 }
 
 /**
+ * Wire sentinel a host plugin writes when it could not determine which
+ * adapter it runs under. It is an absent identity claim, not an adapter id.
+ */
+export const DSH_UNKNOWN_ADAPTER_ID = "dsh@unknown" as const;
+
+export function isUnknownDshAdapterId(
+  adapterId: string | null | undefined,
+): boolean {
+  return adapterId === DSH_UNKNOWN_ADAPTER_ID;
+}
+
+/**
  * Apply runtime host-plugin evidence on top of the static profile.
  *
  * The static matrix is never mutated. Evidence upgrades a mechanism only when
  * it names the event the bridge actually registered, and only when it was
- * written against the context contract this core understands. Evidence from a
- * different adapter is ignored (fail closed); `doctor` reports it as schema
- * drift instead.
+ * written against the context contract this core understands.
+ *
+ * Adapter identity and observed capability are separate facts:
+ * - evidence written for a known, different adapter is ignored (fail closed);
+ * - evidence that claims no adapter (`dsh@unknown`) still applies, because its
+ *   events are runtime registrations, not a generation guess. A plugin that
+ *   cannot name its host must not lose capabilities it demonstrably provides;
+ * - `doctor` reports unknown identity separately instead of calling it drift.
  */
 export function resolveCapabilities(
   platform: PlatformId,
@@ -643,7 +660,13 @@ export function resolveCapabilities(
   const profile = capabilitiesFor(platform, adapterId);
   if (!evidence) return profile;
   if (evidence.platform !== platform) return profile;
-  if (adapterId && evidence.adapterId !== adapterId) return profile;
+  if (
+    adapterId &&
+    evidence.adapterId !== adapterId &&
+    !isUnknownDshAdapterId(evidence.adapterId)
+  ) {
+    return profile;
+  }
   if (!hostEvidenceContextCompatible(evidence)) return profile;
 
   const events = new Set(evidence.events);

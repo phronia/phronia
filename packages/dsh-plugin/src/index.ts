@@ -19,7 +19,6 @@
 
 import {
   adapterIdForHarnessVersion,
-  detectHarnessVersion,
   DSH_EVENT_AGENT_PRE_STEP,
   DSH_EVENT_COMMANDS,
   DSH_EVENT_SHELL_ENV,
@@ -40,7 +39,6 @@ import {
   type ResolvedDshPluginConfig,
 } from "./config.js";
 import {
-  findProjectRoot,
   runContextBridge,
   type ContextBridgeResult,
 } from "./context-bridge.js";
@@ -53,6 +51,10 @@ import {
   diagnostic,
   type DshPluginLogger,
 } from "./diagnostics.js";
+import {
+  detectHarnessVersion,
+  pluginPackageRoot,
+} from "./host-version.js";
 import {
   buildHandshake,
   writeHandshakeFromMeta,
@@ -75,7 +77,6 @@ import {
 } from "./messages.js";
 import { SettlementLedger } from "./ledger.js";
 import {
-  cwdFromPayload,
   isSubagentPayload,
   numberValue,
   sessionIdFromPayload,
@@ -89,6 +90,7 @@ import {
   type DisposableLike,
   type DshShellEnvHost,
 } from "./session-env.js";
+import { SessionProjectGate, cwdOf } from "./session-gate.js";
 import {
   createDispatchHandler,
   injectChildFallback,
@@ -123,12 +125,23 @@ export interface DshPluginContext {
   sessionProjections?: DshSessionProjectionService;
   logger?: DshPluginLogger;
   effect?: (fn: () => () => void) => unknown;
+  /** Optional Cordis service lookup; minimal hosts may omit it. */
+  get?: (name: string) => unknown;
+}
+
+/** Structural slice of dsh's `pluginPackages` service. */
+export interface DshPluginPackagesService {
+  packageOf?: (
+    specifier: string,
+    parentURL: string,
+  ) => { version?: unknown } | undefined;
 }
 
 export interface InjectionDeps {
   runContext?: typeof runContextBridge;
   env?: NodeJS.ProcessEnv;
   registry?: DispatchInjections;
+  sessionGate?: SessionProjectGate;
   writeEvidence?: (projectRoot: string, meta: DshHandshakeMeta) => void;
 }
 
@@ -159,7 +172,12 @@ export function apply(
     return;
   }
 
-  const harnessVersion = detectHarnessVersion(resolved.harnessVersion);
+  const harnessVersion = detectHarnessVersion({
+    explicit: resolved.harnessVersion,
+    packageVersion: (packageName) =>
+      hostPackageVersion(ctx, packageName),
+    packageRoot: pluginPackageRoot(),
+  });
   const hasPreStep = typeof ctx.on === "function";
   const hasShellEnv = typeof ctx.shellEnv?.register === "function";
   const hasTools = hasPreStep && typeof ctx.tools?.register === "function";
@@ -187,6 +205,12 @@ export function apply(
   const registry = new DispatchInjections();
   const seen = new Set<string>();
   const disposers: (() => void)[] = [];
+  // One per-session authority for "this working tree is a Phronia project".
+  // Every surface reads it; shell/env is the only one that runs between turns.
+  const sessionGate = new SessionProjectGate({
+    projectMarkers: resolved.projectMarkers,
+  });
+  disposers.push(() => sessionGate.clear());
   const writeEvidence = (projectRoot: string): void => {
     const written = writeHandshakeFromMeta(projectRoot, handshake);
     if (written.error) {
@@ -201,7 +225,10 @@ export function apply(
 
   if (hasShellEnv) {
     try {
-      trackDisposable(registerSessionEnv(ctx), disposers);
+      trackDisposable(
+        registerSessionEnv(ctx, { gate: sessionGate }),
+        disposers,
+      );
       events.push(DSH_EVENT_SHELL_ENV);
     } catch (error) {
       capabilities.shellIdentity = false;
@@ -270,7 +297,11 @@ export function apply(
 
   if (hasTools) {
     try {
-      const wait = createWaitTool(ctx, resolved, { ledger });
+      const wait = createWaitTool(ctx, resolved, {
+        ledger,
+        isPhroniaSession: (sessionId, cwd) =>
+          sessionGate.isPhroniaSession(sessionId, cwd),
+      });
       trackDisposable(ctx.tools?.register?.(wait.definition), disposers);
       disposers.push(wait.disposeAll);
       if (ledgerListening) events.push(DSH_EVENT_SUBAGENT_END);
@@ -292,6 +323,8 @@ export function apply(
         {
           registry,
           ledger,
+          observeProjectRoot: (sessionId, cwd) =>
+            sessionGate.observe(sessionId, cwd),
           writeEvidence: (root, meta) => writeHandshakeFromMeta(root, meta),
         },
       );
@@ -334,6 +367,7 @@ export function apply(
           DSH_EVENT_AGENT_PRE_STEP,
           createPreStepHandler(ctx, resolved, handshake, {
             registry,
+            sessionGate,
             writeEvidence: (root) => writeEvidence(root),
           }),
         ),
@@ -369,6 +403,9 @@ export function createPreStepHandler(
   const runBridge = deps.runContext ?? runContextBridge;
   const env = deps.env ?? process.env;
   const registry = deps.registry ?? new DispatchInjections();
+  const sessionGate =
+    deps.sessionGate ??
+    new SessionProjectGate({ projectMarkers: config.projectMarkers });
   const writeEvidence = (root: string): void => {
     if (deps.writeEvidence) {
       deps.writeEvidence(root, handshake);
@@ -398,11 +435,15 @@ export function createPreStepHandler(
     }
 
     if (isSubagentPayload(payload)) {
+      const childCwd = cwdOf(payload);
+      if (childCwd !== null) sessionGate.observe(sessionId, childCwd);
       const childRender: { value: RenderedContext | null } = { value: null };
       await injectChildFallback(payload, ctx, config, handshake, {
         runContext: runBridge,
         env,
         registry,
+        observeProjectRoot: (childSessionId, childCwd) =>
+          sessionGate.observe(childSessionId, childCwd),
         writeEvidence: (root) => writeEvidence(root),
         seen: childSeen,
         injected: childInjected,
@@ -417,9 +458,13 @@ export function createPreStepHandler(
         : decision;
     }
 
+    // A session without a cwd cannot be proven to belong to a Phronia project;
+    // stay inert instead of classifying it by the process directory.
+    const cwd = cwdOf(payload);
+    if (cwd === null) return next?.();
+
     const state = stateFor(sessions, sessionId);
-    const cwd = cwdFromPayload(payload);
-    const root = findProjectRoot(cwd, config.projectMarkers);
+    const root = sessionGate.observe(sessionId, cwd);
     if (!root) return next?.();
 
     const prompt = latestUserText(payload.messages) ?? stringValue(payload.prompt);
@@ -567,6 +612,26 @@ function trackDisposable(
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Ask dsh's deterministic package lookup first. The service is optional: a
+ * minimal host without it falls through to module resolution in
+ * `host-version.ts`, so absent access must never fail plugin activation.
+ */
+function hostPackageVersion(
+  ctx: DshPluginContext,
+  packageName: string,
+): string | null {
+  try {
+    const service = ctx.get?.("pluginPackages") as
+      | DshPluginPackagesService
+      | undefined;
+    const resolved = service?.packageOf?.(packageName, import.meta.url);
+    return typeof resolved?.version === "string" ? resolved.version : null;
+  } catch {
+    return null;
+  }
 }
 
 export type {

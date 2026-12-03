@@ -27,6 +27,7 @@ import { diagnoseOnce, type DiagnosticSink } from "./diagnostics.js";
 import type { DshHandshakeMeta } from "./handshake.js";
 import { writeHandshakeFromMeta } from "./handshake.js";
 import { DispatchInjections } from "./injection.js";
+import { cwdOf } from "./session-gate.js";
 import {
   applyPhroniaMessage,
   hasMarker,
@@ -77,6 +78,8 @@ export interface SubagentDispatchDeps {
   ) => Promise<ContextBridgeResult>;
   env?: NodeJS.ProcessEnv;
   registry?: DispatchInjections;
+  /** Session-gate observer; when present it is the single root authority. */
+  observeProjectRoot?: (sessionId: string, cwd: string) => string | null;
   writeEvidence?: (projectRoot: string, meta: DshHandshakeMeta) => void;
 }
 
@@ -227,7 +230,8 @@ export function createDispatchHandler(
       );
       return next?.();
     }
-    const cwd = cwdFromPayload(payload);
+    const cwd = cwdOf(payload);
+    if (cwd === null) return next?.();
     const projectRoot = findProjectRoot(cwd, config.projectMarkers);
     if (!projectRoot) return next?.();
 
@@ -294,6 +298,8 @@ export interface ChildFallbackDeps {
   ) => Promise<ContextBridgeResult>;
   env?: NodeJS.ProcessEnv;
   registry?: DispatchInjections;
+  /** Session-gate observer; when present it is the single root authority. */
+  observeProjectRoot?: (sessionId: string, cwd: string) => string | null;
   writeEvidence?: (projectRoot: string, meta: DshHandshakeMeta) => void;
   seen?: Set<string>;
   /** Per-child-session dedupe for hosts that rebuild the message list. */
@@ -346,8 +352,14 @@ export async function injectChildFallback(
   }
 
   if (!recordPlan) {
-    const cwd = cwdFromPayload(record);
-    const projectRoot = findProjectRoot(cwd, config.projectMarkers);
+    const sessionCwd = cwdOf(record);
+    const cwd = sessionCwd ?? cwdFromPayload(record);
+    const projectRoot =
+      deps.observeProjectRoot === undefined
+        ? findProjectRoot(cwd, config.projectMarkers)
+        : sessionCwd === null
+          ? null
+          : deps.observeProjectRoot(sessionId, sessionCwd);
     if (!projectRoot) return false;
 
     const runBridge = deps.runContext ?? runContextBridge;

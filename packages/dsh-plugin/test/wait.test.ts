@@ -14,6 +14,7 @@ function fakeHost(options: {
   noService?: boolean;
   listDescendants?: (root: string) => readonly { id?: string; name?: string; path?: string }[];
   ledger?: SettlementLedger;
+  isPhroniaSession?: (sessionId: string, cwd?: string | null) => boolean;
 } = {}) {
   const handlers = new Map<string, (payload: unknown) => unknown>();
   const dispose = vi.fn();
@@ -41,6 +42,7 @@ function fakeHost(options: {
     on,
     ...(subagents ? { subagents } : {}),
     ...(options.ledger ? { ledger: options.ledger } : {}),
+    ...(options.isPhroniaSession ? { isPhroniaSession: options.isPhroniaSession } : {}),
   });
   return { host, handlers, dispose, list, listDescendants, wait };
 }
@@ -59,6 +61,16 @@ async function settle(
 }
 
 describe("phronia_wait", () => {
+  it("returns the no-project reason before touching the ledger", async () => {
+    const { wait } = fakeHost({ isPhroniaSession: () => false });
+    const result = (await wait.definition.execute(
+      { subagent_id: "child-1" },
+      { agent: { session: { header: { id: "parent-1", cwd: "/tmp" } } } },
+    )) as WaitToolResult;
+    expect(result).toMatchObject({ state: "unknown" });
+    expect(result.reason).toContain(".phronia");
+  });
+
   it("registers an event-driven tool with the official definition shape", () => {
     const { wait } = fakeHost();
     expect(wait.definition.name).toBe("phronia_wait");

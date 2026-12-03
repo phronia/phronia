@@ -38,9 +38,11 @@ export interface DshPluginConfig {
   /**
    * Explicit harness version for the plugin evidence.
    *
-   * dsh exposes no verified version environment variable; leave this unset to
-   * record `dsh@unknown` and let core fail closed. `doctor` uses the
-   * project-side `dsh --version` probe for adapter selection.
+   * Highest-precedence override for the host probes in `host-version.ts`.
+   * Leave unset in normal use: the plugin reads
+   * `@deepseek-ai/dsh-app-boot` / `@deepseek-ai/dsh` through dsh's package
+   * lookup, module resolution, or an ancestor `node_modules` walk. Only when
+   * all probes miss is the identity recorded as `dsh@unknown`.
    */
   harnessVersion?: string | null;
   /**

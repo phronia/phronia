@@ -18,11 +18,11 @@ import {
 import type { ResolvedDshPluginConfig } from "./config.js";
 import { diagnostic, type DiagnosticSink } from "./diagnostics.js";
 import {
-  cwdFromPayload,
   asRecord,
   sessionIdFromPayload,
   stringValue,
 } from "./payload.js";
+import { cwdOf } from "./session-gate.js";
 import type { DisposableLike } from "./tools.js";
 
 export interface DshCommandDefinition {
@@ -138,7 +138,7 @@ export function registerCommands(
 
 interface Invocation {
   sessionId: string | null;
-  cwd: string;
+  cwd: string | null;
   args: string[];
   attachments: number;
   projectRoot: string | null;
@@ -149,13 +149,14 @@ function readInvocation(
   config: ResolvedDshPluginConfig,
 ): Invocation {
   const record = asRecord(context) ?? {};
-  const cwd = cwdFromPayload(record);
+  const cwd = cwdOf(record);
   return {
     sessionId: sessionIdFromPayload(record),
     cwd,
     args: stringArgs(record.args ?? record.arguments ?? record.input),
     attachments: attachmentCount(record),
-    projectRoot: findProjectRoot(cwd, config.projectMarkers),
+    projectRoot:
+      cwd === null ? null : findProjectRoot(cwd, config.projectMarkers),
   };
 }
 
@@ -330,7 +331,7 @@ async function readActiveTask(
       cwd: invocation.projectRoot,
       input: JSON.stringify({
         ...(invocation.sessionId ? { session_id: invocation.sessionId } : {}),
-        cwd: invocation.cwd,
+        ...(invocation.cwd === null ? {} : { cwd: invocation.cwd }),
       }),
       env: scrubEnv(deps.env),
       timeoutMs: config.timeoutMs,

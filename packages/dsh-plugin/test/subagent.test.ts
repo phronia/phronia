@@ -362,6 +362,26 @@ describe("child-side fallback", () => {
     expect(JSON.stringify(payload.messages[0])).toContain("child context");
   });
 
+  it("prefers the session gate over its own project-root probe", async () => {
+    const runContext = vi.fn(async () => accept("child context"));
+    const observeProjectRoot = vi.fn(() => null);
+    const injected = await injectChildFallback(
+      childPayload(),
+      { logger: { warn: vi.fn() } },
+      config,
+      handshake,
+      {
+        runContext: runContext as unknown as typeof import("../src/context-bridge.js").runContextBridge,
+        env: {},
+        registry: new DispatchInjections(),
+        observeProjectRoot,
+      },
+    );
+    expect(injected).toBe(false);
+    expect(observeProjectRoot).toHaveBeenCalledWith("child", root);
+    expect(runContext).not.toHaveBeenCalled();
+  });
+
   it("reuses the dispatch plan and injects it only once", async () => {
     const registry = new DispatchInjections();
     const dispatchRun = vi.fn(async () => accept("dispatch context"));

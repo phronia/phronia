@@ -16,6 +16,7 @@
 
 import type { DiagnosticSink } from "./diagnostics.js";
 import type { ResolvedDshPluginConfig } from "./config.js";
+import { cwdOf, sessionIdOf } from "./session-gate.js";
 import { DSH_EVENT_SUBAGENT_END } from "./compat.js";
 import {
   settlementStateOf,
@@ -122,6 +123,11 @@ export interface WaitDeps {
   subagents?: DshSubagentService;
   /** Plugin-global settlement ledger registered in `apply`. */
   ledger?: SettlementLedger;
+  /** Session-gate lookup; absent keeps the pre-gate behavior for unit tests. */
+  isPhroniaSession?: (
+    sessionId: string,
+    cwd?: string | null,
+  ) => boolean;
 }
 
 const WAIT_TOOL_NAME = "phronia_wait";
@@ -196,6 +202,20 @@ export function createWaitTool(
     timeoutMs: 120_000,
     execute: async (rawInput: unknown, rawContext?: unknown) => {
       const input = asRecord(rawInput);
+      const callerSessionId = sessionIdOf(rawContext);
+      if (
+        callerSessionId !== null &&
+        deps.isPhroniaSession !== undefined &&
+        !deps.isPhroniaSession(callerSessionId, cwdOf(rawContext))
+      ) {
+        return {
+          subagentId: "",
+          state: "unknown",
+          reason:
+            "no .phronia project root was found from the calling session",
+          source: "unknown",
+        } satisfies WaitToolResult;
+      }
       const idValue =
         stringValue(input?.subagent_id) ??
         stringValue(input?.subagentId) ??

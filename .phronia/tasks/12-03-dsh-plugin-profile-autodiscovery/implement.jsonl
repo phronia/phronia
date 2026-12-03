@@ -1,0 +1,2 @@
+{"file": ".phronia/spec/cli/backend/quality-guidelines.md", "reason": "CLI code standards and forbidden patterns"}
+{"file": ".phronia/spec/cli/backend/filesystem-safety.md", "reason": "Reading dsh profile manifests and path handling"}

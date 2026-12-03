@@ -8,6 +8,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { cwdOf, sessionIdOf, type SessionProjectGate } from "./session-gate.js";
 
 export type DisposableLike =
   | (() => void)
@@ -59,27 +60,23 @@ export function resolveContextId(
   return `dsh_${sanitized}`;
 }
 
-export function extractSessionId(execution: unknown): string | null {
-  const record = asRecord(execution);
-  if (!record) return null;
-  const agent = asRecord(record.agent);
-  const session =
-    asRecord(agent?.session) ?? asRecord(record.session);
-  const header = asRecord(session?.header);
-  return (
-    stringValue(header?.id) ??
-    stringValue(session?.id) ??
-    stringValue(agent?.sessionId) ??
-    null
-  );
-}
-
 /**
  * Register the managed shell environment contribution. Returns the host's
  * disposer when it supplies one; callers should unwind it on unload.
  */
-export function registerSessionEnv(ctx: DshShellEnvContext): DisposableLike {
-  if (typeof ctx.shellEnv?.register !== "function") return undefined;
+export interface RegisterSessionEnvOptions {
+  /** Per-session project gate; absent means "register nothing" (fail closed). */
+  gate?: SessionProjectGate;
+}
+
+export function registerSessionEnv(
+  ctx: DshShellEnvContext,
+  options: RegisterSessionEnvOptions = {},
+): DisposableLike {
+  const gate = options.gate;
+  if (typeof ctx.shellEnv?.register !== "function" || gate === undefined) {
+    return undefined;
+  }
   return ctx.shellEnv.register({
     name: "phronia-dsh-session",
     variables: {
@@ -89,24 +86,17 @@ export function registerSessionEnv(ctx: DshShellEnvContext): DisposableLike {
       },
     },
     resolve(execution: unknown): Record<string, string> {
-      const key = resolveContextId(extractSessionId(execution));
+      const sessionId = sessionIdOf(execution);
+      if (sessionId === null) return {};
+      if (!gate.isPhroniaSession(sessionId, cwdOf(execution))) return {};
+      const key = resolveContextId(sessionId);
       return key ? { [DSH_CONTEXT_ENV]: key } : {};
     },
   });
 }
 
+export { sessionIdOf as extractSessionId } from "./session-gate.js";
+
 function hashId(raw: string): string {
   return createHash("sha256").update(raw, "utf8").digest("hex").slice(0, 24);
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
-function stringValue(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : null;
 }

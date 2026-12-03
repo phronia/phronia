@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   adapterIdForHarnessVersion,
-  detectHarnessVersion,
   DSH_BACKGROUND_MATRIX,
   parseDshVersion,
   PLUGIN_API_VERSION,
@@ -43,14 +42,6 @@ describe("dsh compatibility matrix", () => {
     expect(adapterIdForHarnessVersion("0.0.9")).toBeNull();
     expect(adapterIdForHarnessVersion("0.3.0")).toBeNull();
     expect(adapterIdForHarnessVersion("1.0.0")).toBeNull();
-  });
-
-  it("uses only the explicit config override for the harness version", () => {
-    expect(detectHarnessVersion("0.2.2")).toBe("0.2.2");
-    expect(detectHarnessVersion(" 0.1.0 ")).toBe("0.1.0");
-    expect(detectHarnessVersion("")).toBeNull();
-    expect(detectHarnessVersion(null)).toBeNull();
-    expect(detectHarnessVersion(undefined)).toBeNull();
   });
 
   it("reports the package version and API version", () => {

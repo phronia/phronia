@@ -100,22 +100,9 @@ export function adapterIdForHarnessVersion(
   return shard?.adapterId ?? null;
 }
 
-/**
- * Resolve the harness version from the explicit plugin configuration only.
- *
- * No dsh version environment variable has been verified. `doctor` obtains the
- * real version through the project-side `dsh --version` probe; the plugin must
- * not invent an env name by analogy (the session-identity audit forbids it).
- * An absent override is `null`, which records `dsh@unknown` and makes core
- * fail closed.
- */
-export function detectHarnessVersion(
-  override?: string | null,
-): string | null {
-  if (typeof override !== "string") return null;
-  const trimmed = override.trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
+// Environment probing lives in `host-version.ts`; this module stays a pure
+// compatibility matrix so version parsing and adapter mapping are testable
+// without a host installation.
 
 /**
  * Data-driven background-dispatch matrix.

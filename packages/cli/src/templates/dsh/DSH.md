@@ -25,15 +25,31 @@ The project assets above are the no-plugin baseline. Automatic session and
 per-turn context require the profile-scoped `@phronia/dsh` plugin:
 
 ```bash
-phronia dsh install --profile web            # or: --profile headless
+phronia dsh install --all                   # every profile under $DSH_HOME/profiles
+phronia dsh update                          # every profile that already has the plugin
+phronia dsh check                           # installed vs. published latest, no writes
 phronia dsh status                          # evidence, adapter, features
 ```
 
-`phronia init --dsh` only prints this command. Install into a profile only
-when you explicitly run `phronia dsh install` (or pass
-`--with-dsh-plugin --dsh-profile <name>` to `init`). Installs are idempotent;
-restart dsh after installing. `phronia doctor --platform dsh` reports plugin
-presence, evidence age, schema drift, and per-feature availability.
+`phronia init --dsh` only prints the install command. Install into a profile
+only when you explicitly run `phronia dsh install` (or pass
+`--with-dsh-plugin --dsh-profile <name>` to `init`). Without flags, `install`
+and `update` target every profile whose manifest already declares
+`@phronia/dsh`; pass `--profile <name>` (repeatable) to narrow the set or
+`--all` to include profiles that do not have it yet. The `desktop` profile
+belongs to the DeepSeek Harness application: bulk commands skip it, and its
+plugin is managed from **Plugins** in the app. Installs are idempotent;
+`update` asks pnpm for `--latest` so a CalVer bump is not blocked by the
+manifest's caret range. Restart dsh after installing. `phronia doctor
+--platform dsh` reports plugin presence, evidence age, schema drift, and
+per-feature availability.
+
+The plugin is loaded per profile, not per workspace, so a session in a
+directory without `.phronia` stays inert: no Phronia context, no
+`DSH_PHRONIA_CONTEXT_ID` in shell calls, no evidence file, and the Phronia
+tools answer with a "no .phronia project root" reason. The tool schemas
+themselves remain profile-level registrations (dsh has no per-session tool
+visibility), but they do nothing outside a project.
 
 ## Quick start
 

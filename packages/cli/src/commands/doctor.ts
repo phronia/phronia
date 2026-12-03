@@ -719,7 +719,7 @@ export function runDoctorCommand(options: DoctorOptions): number {
         }
       } else {
         lines.push(
-          `  plugin none — run \`phronia dsh install --profile <name>\` to enable session and workflow context`,
+          `  plugin none — run \`phronia dsh install --all\` (or \`--profile <name>\`) to enable session and workflow context`,
         );
       }
     }

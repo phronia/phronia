@@ -1,0 +1,3 @@
+{"file": ".phronia/spec/cli/backend/adapter-generations.md", "reason": "Harness adapter selection and runtime evidence contract"}
+{"file": ".phronia/spec/cli/backend/commands-dsh.md", "reason": "Existing dsh profile lifecycle contract to extend"}
+{"file": ".phronia/spec/core/backend/index.md", "reason": "Core platform capability layer conventions"}
