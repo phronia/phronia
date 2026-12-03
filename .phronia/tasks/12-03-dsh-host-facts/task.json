@@ -15,7 +15,7 @@
   "branch": null,
   "base_branch": "main",
   "worktree_path": null,
-  "commit": null,
+  "commit": "08a93b8bb7b1c21b907084decd8eef44f53b006a",
   "pr_url": null,
   "subtasks": [],
   "children": [
@@ -24,5 +24,17 @@
   "parent": null,
   "relatedFiles": [],
   "notes": "",
-  "meta": {}
+  "meta": {
+    "integration": {
+      "mode": "local",
+      "outcome": "landed",
+      "base_sha": "08a93b8bb7b1c21b907084decd8eef44f53b006a",
+      "commit": "08a93b8bb7b1c21b907084decd8eef44f53b006a",
+      "pr_url": null,
+      "verified": true,
+      "last_error": null,
+      "log_ref": ".phronia/.runtime/integration-logs/dsh-host-facts-2026-12-03T09-45-43-548Z.log",
+      "updated_at": "2026-12-03T09:48:41.993Z"
+    }
+  }
 }
