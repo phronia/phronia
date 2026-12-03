@@ -35,6 +35,17 @@
       "last_error": null,
       "log_ref": ".phronia/.runtime/integration-logs/dsh-host-facts-2026-12-03T09-45-43-548Z.log",
       "updated_at": "2026-12-03T09:48:41.993Z"
+    },
+    "spec_sync": {
+      "status": "synced",
+      "commit": "97e869e6d5ebbc7912c288214f1e37ff9331b0a8",
+      "synced_at": "2026-12-03T10:02:42.120Z",
+      "refs": [
+        ".phronia/tasks/12-03-dsh-plugin-profile-autodiscovery",
+        ".phronia/tasks/12-03-dsh-host-facts",
+        ".phronia/tasks/12-03-dsh-nonproject-inertness"
+      ],
+      "mode": "agent"
     }
   }
 }
