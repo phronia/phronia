@@ -1,6 +1,6 @@
 // phronia-shim: opencode@v1
-// shim-version: 2612.2.3
-// build-id: 029323170987
+// shim-version: 2612.3.1
+// build-id: 826e51ca52cd
 // content-hash: 330f2120f36b93f719b603889d76baf3a0274ff38141c4775a9cc30feb3f8276
 // DO NOT EDIT. Regenerate with: pnpm build:shims
 

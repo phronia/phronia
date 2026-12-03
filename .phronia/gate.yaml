@@ -13,4 +13,4 @@ denyOn:
 phaseGates:
   before_commit:
     - "phronia rules verdict --task {task} --check"
-generatedAt: 2026-12-03T02:47:21.570Z
+generatedAt: 2026-12-03T03:35:04.236Z
