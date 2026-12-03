@@ -159,6 +159,54 @@ and unmanaged on v2.
 - OpenCode v2 shell children have `OPENCODE_SESSION_ID`; v1 has no verified env
   name and uses the shim's command prefix.
 
+**Evidence identity**
+
+- Adapter identity is a claim; capability events are observed facts.
+  `dsh@unknown` means "the plugin could not resolve the runtime version", not
+  "a different adapter". `resolveCapabilities` applies evidence when the
+  reported adapter matches **or** is the unknown sentinel, after the platform
+  and context-schema gates. A known, different adapter is still ignored.
+- `doctor` / `dsh status` distinguish schema/context mismatch (drift), unknown
+  identity (`adapterUnknown`, not drift, with a note that capability events
+  still apply), and a known different adapter (drift).
+- Runtime version probing lives in `packages/dsh-plugin/src/host-version.ts`:
+  explicit config → `pluginPackages.packageOf("@deepseek-ai/dsh-app-boot")`
+  (the package dsh's `getDshRuntimeVersion()` reads) → the same packages via
+  module resolution → ancestor `node_modules` walk → `null`. Only versions
+  accepted by `parseDshVersion` count; out-of-range versions are still
+  recorded so evidence shows the real runtime.
+
+**Host-plugin activation**
+
+- dsh loads host plugin bundles per profile, not per workspace. A profile
+  process may serve sessions from different working trees, so activation is a
+  per-session property, never a load-time or cwd-based import decision.
+- The plugin owns one `SessionProjectGate`:
+  - `agent/pre-step` observes the live session cwd each turn and caches the
+    root (including `null`);
+  - `shell/env` and `phronia_wait` consume the cached answer; an unobserved
+    session may use `session.header.cwd` once (creation-time metadata), then
+    caches it;
+  - no observation and no cwd means "not a Phronia session" (fail closed);
+  - the cache is FIFO-bounded and cleared with the plugin.
+- Surfaces must read this one authority instead of resolving the root
+  independently: pre-step injection, child first-step injection,
+  `phronia_dispatch`, `phronia_wait`, `/phronia-*` commands, evidence writes,
+  and `DSH_PHRONIA_CONTEXT_ID`.
+- Outside a `.phronia` project the observable contract is: no session/per-turn
+  injection and no evidence file; no `DSH_PHRONIA_CONTEXT_ID` in managed
+  shells; dispatch and wait return a structured "no .phronia project root"
+  result; `/phronia-*` commands return the same reason; native subagent
+  dispatch is untouched.
+- Tool schemas (`phronia_dispatch`, `phronia_wait`) remain registered for the
+  whole profile because dsh's `ToolDefinition` has no per-agent visibility
+  predicate. Handlers are inert/structured-error outside a project. Do not
+  simulate hiding by late registration: registration is process-wide.
+- A session that starts outside a project and later moves into one is
+  reclassified on the next `agent/pre-step`; shell calls between turns use the
+  previous classification until then. `header.cwd` is creation-time metadata,
+  never the live cwd, and never overrides a cached `null`.
+
 ## 4. Validation & Error Matrix
 
 | Condition | Result |
