@@ -1,0 +1,7 @@
+{"file": ".phronia/spec/cli/backend/platform-integration.md", "reason": "Platform delivery classes and plugin/host boundaries"}
+{"file": ".phronia/spec/cli/backend/adapter-generations.md", "reason": "Harness generation shards and fail-closed selection"}
+{"file": ".phronia/spec/cli/backend/workflow-state-contract.md", "reason": "Dispatch and workflow-state invariants"}
+{"file": ".phronia/spec/cli/backend/filesystem-safety.md", "reason": "Safe host writes and project boundaries"}
+{"file": "docs/adr/0016-dsh-host-plugin.md", "reason": "Current dsh plugin decisions and real-host corrections"}
+{"file": ".phronia/tasks/12-02-dsh-parity/design.md", "reason": "Parent dsh parity architecture and invariants"}
+{"file": ".phronia/tasks/12-02-dsh-parity/research/dsh-host-surface.md", "reason": "DSH subagent, tools, events, and host API surface"}
