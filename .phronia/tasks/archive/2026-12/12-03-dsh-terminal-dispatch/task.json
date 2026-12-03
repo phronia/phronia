@@ -3,7 +3,7 @@
   "name": "dsh-terminal-dispatch",
   "title": "dsh terminal dispatch handle and settlement ledger",
   "description": "Implement the long-term dsh class-3 dispatch/wait architecture: a Phronia-owned phronia_dispatch tool that returns a child handle, a global settlement ledger fed by subagent/end, phronia_wait reading the ledger (including late calls), workflow/docs/E2E/release.",
-  "status": "in_progress",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": "cli",
@@ -11,16 +11,28 @@
   "creator": "jingd2",
   "assignee": "jingd2",
   "createdAt": "2026-12-03",
-  "completedAt": null,
+  "completedAt": "2026-12-03",
   "branch": null,
   "base_branch": "main",
   "worktree_path": null,
-  "commit": null,
+  "commit": "c322cd67ff754dde1eb4fb3fd1aea0b1f0f5f07f",
   "pr_url": null,
   "subtasks": [],
   "children": [],
   "parent": null,
   "relatedFiles": [],
   "notes": "",
-  "meta": {}
+  "meta": {
+    "integration": {
+      "mode": "local",
+      "outcome": "landed",
+      "base_sha": "c322cd67ff754dde1eb4fb3fd1aea0b1f0f5f07f",
+      "commit": "c322cd67ff754dde1eb4fb3fd1aea0b1f0f5f07f",
+      "pr_url": null,
+      "verified": false,
+      "last_error": null,
+      "log_ref": ".phronia/.runtime/integration-logs/dsh-terminal-dispatch-2026-12-03T03-57-03-315Z.log",
+      "updated_at": "2026-12-03T03:57:03.388Z"
+    }
+  }
 }
