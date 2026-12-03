@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 6
-- **Last Active**: 2026-11-11
+- **Total Sessions**: 7
+- **Last Active**: 2026-12-03
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~177 | Active |
+| `journal-1.md` | ~219 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 7 | 2026-12-03 | dsh terminal dispatch with settlement ledger | `94d5b589`, `dfaa2441` | `main` |
 | 6 | 2026-11-11 | Workspace provisioning: unified base resolver and git-derived registry | `cffe1a86`, `527ac898` | `main` |
 | 5 | 2026-10-30 | Adopt managed-path kinds and migration tail | `a37e7004`, `82975c7e` | `main` |
 | 4 | 2026-10-29 | Spec post-integration sync and worktree ergonomics | `71d7fe76` | `main` |

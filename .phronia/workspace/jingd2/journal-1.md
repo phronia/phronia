@@ -175,3 +175,45 @@ Unified worktree base resolution in core, made git the source of truth for workt
 ### Status
 
 [OK] **Completed**
+
+
+## Session 7: dsh terminal dispatch with settlement ledger
+<!-- phronia-session: v=2 fp=232a365cec21a36f -->
+
+**Date**: 2026-12-03
+**Task**: dsh terminal dispatch with settlement ledger
+**Package**: cli
+**Branch**: `main`
+
+### Summary
+
+Implemented Phronia-owned phronia_dispatch and phronia_wait backed by a global settlement ledger, replacing the native subagent fallback for dsh. Dispatch admission is evidence-aware, and child context plus role skill were verified on dsh 0.2.2-rc.5. Released core/cli/dsh 2612.3.1 and passed the published-package E2E suite.
+
+### Main Changes
+
+- Added phronia_dispatch: admission policy first, ctx.subagents.startActivation on allow, returns childId/name/state without text parsing.
+- Added phronia_wait: ledger-first terminal settlement, fail-closed on unknown or cross-parent child IDs, live subagent/end fallback, 120s host timeout only as last resort.
+- Recorded subagent/end settlements in a parent-scoped LRU ledger without prompt or task text.
+- Fixed dsh plugin service receivers, pre-step decision message injection, and tool output.render; declared commands/shellEnv/subagents/tools/sessionProjections in inject.
+- Updated workflows and docs to prefer dispatch/wait over native subagent, with docs-site migration guidance.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `94d5b589` | feat(dsh): add phronia_dispatch and settlement ledger |
+| `dfaa2441` | chore(release): 2612.3.1 |
+
+### Testing
+
+- [OK] Released @phronia/core, @phronia/cli, @phronia/dsh 2612.3.1.
+- [OK] Published-package dsh E2E passed: main context, planning deny, dispatch childId, child context and role skill, late wait completed via ledger, unknown child fail-closed.
+- [OK] pnpm core/cli/dsh/testing test suites passed.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Optional: archive older 12-02 dsh parity tasks after explicit confirmation.
