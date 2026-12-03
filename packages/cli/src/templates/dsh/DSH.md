@@ -11,10 +11,10 @@ Phronia skills on demand through its skill-loader tool.
 | Skills (`.agents/skills/phronia-*/SKILL.md`) | Yes — dsh discovers this shared root natively | Yes |
 | Entry skills (`.dsh/skills/phronia-*/SKILL.md`) | Yes — dsh's own project skill root (highest rank) | Yes |
 | Role skills (`.dsh/skills/phronia-agent-*/SKILL.md`) | Yes — child-only (`user-invocable: false`) | Yes |
-| Sub-agent dispatch | Native foreground sub-agent; main session implements/checks inline only when dispatch is unavailable | Native sub-agent; background + `phronia_wait` when the host reports `phronia_wait=yes; subagent_background=supported`, otherwise foreground |
+| Sub-agent dispatch | Native foreground sub-agent; main session implements/checks inline only when dispatch is unavailable | `phronia_dispatch` starts the role child through the public host subagent API and returns a stable `childId`/`name`; foreground native `subagent` is the guarded fallback when the tool is unavailable |
 | Session-scoped active task | `DSH_SHELL=1` + `DSH_SESSION_ID` | Managed per-execution `DSH_PHRONIA_CONTEXT_ID` |
 | Context hooks | None — pull-based: skills read `.phronia/` files directly | Session-start + per-turn breadcrumb injection; the child's first `agent/pre-step` pushes sub-agent task context |
-| Event-driven child wait | None — dispatch foreground | `phronia_wait` over `subagent/end` (no polling) |
+| Event-driven child wait | None — dispatch foreground | `phronia_wait` is ledger-first: a child that settled before the call returns its recorded terminal state; a running child settles on live `subagent/end`. No polling |
 | Utility commands | None — entry points are skills | `/phronia-status`, `/phronia-finish`, `/phronia-doctor` |
 | Dispatch admission | `inject` only (context, never block) | `tools/pre-execute` returns `allow` / `deny` / `ask` for admission; evidence records `block` only after the admission proof test |
 | Runtime evidence | None | `.phronia/.runtime/harness/dsh.plugin.json` |
@@ -52,26 +52,29 @@ In dsh:
    (learned something worth capturing).
 2. Entry skills are `phronia-start` / `phronia-continue` / `phronia-finish-work`
    in `.dsh/skills/`. You can also ask for them by name at any time.
-3. Implement/check/research run as native sub-agents: the main session
-   dispatches `phronia-agent-implement`, `phronia-agent-check`, or
-   `phronia-agent-research` with `Active task: <path>` on the first prompt
-   line. The child loads exactly that one role skill. `tools/pre-execute` is
-   admission-only: it returns `allow`, `deny`, or `ask` based on dispatch
-   policy and never rewrites arguments. The child's own first `agent/pre-step`
-   pushes the task context as a `<system-reminder>` message (reusing the plan
-   the dispatch hook evaluated, so the bridge is not called twice). If native
-   dispatch is unavailable, the main session does the work inline.
-4. Read the injected `Phronia dsh host:` line: when
-   `phronia_wait=yes; subagent_background=supported`, dispatch in the
-   background and call `phronia_wait` once per dependent child; otherwise
-   dispatch foreground. Never poll, sleep, or leave a background child without
-   a wait path.
-5. `phronia_wait` returns the resolved child id plus
-   `completed | failed | aborted | refused | max-tokens | unknown` and the
-   report path when available. It resolves names through the host subagent
-   catalog when present; without the catalog, pass the session id. Any
-   non-success state is returned, not treated as success.
-6. `/phronia-status` and `/phronia-finish` are read-only summaries;
+3. Implement/check/research use `phronia_dispatch` with `role`, `task_ref`,
+   and `prompt`. The tool runs the project dispatch policy first (a denial
+   starts no child), starts the child through the public host subagent API,
+   and returns `{ childId, name, state: "started" }`. The child prompt starts
+   with `Active task: <path>` and names exactly one role skill
+   (`phronia-agent-<role>`).
+4. When dependent work is done, call `phronia_wait` once with the returned
+   `subagent_id`. The plugin-global settlement ledger records every
+   `subagent/end`, so a wait made after the child settled returns the real
+   terminal state instead of timing out. Never poll, sleep, `job_output`, or
+   leave a child without a wait path.
+5. If the injected `Phronia dsh host:` line reports `phronia_dispatch=no`,
+   fall back to the native `subagent` tool with `Active task: <path>` first
+   and the `phronia-agent-<role>` role skill. `tools/pre-execute` is
+   admission-only (`allow` / `deny` / `ask`, never argument rewriting) and the
+   child's first `agent/pre-step` pushes the context. The native result is
+   only a display name, so do not guess a child id for `phronia_wait`.
+6. `phronia_wait` returns the resolved child id plus
+   `completed | failed | aborted | refused | max-tokens | unknown`, the report
+   path when available, and `source: ledger|host|live|unknown`. Any
+   non-success state is returned, not treated as success. Unknown or
+   cross-parent children fail closed with a reason.
+7. `/phronia-status` and `/phronia-finish` are read-only summaries;
    `/phronia-doctor` reports plugin evidence and `--fix` repairs project dsh
    template drift only (never the profile). Commands set `recordInput: false`
    and do not add model messages. `phronia:finish-work` is still a skill — say
@@ -115,13 +118,19 @@ In dsh:
   `--agent` CLI id is used. Automatic context and shell identity come from the
   profile-scoped `@phronia/dsh` plugin, not from project files.
 - The plugin adds one line to its injected session context:
-  `Phronia dsh host: phronia_wait=yes|no; subagent_background=supported|foreground-only|unknown`.
-  The workflow reads that concrete flag instead of guessing about the host
-  profile. `subagent_background` follows the harness version; unknown versions
-  render `unknown` and the workflow dispatches foreground.
-- `phronia_wait` is registered with the official dsh `ToolDefinition` shape:
-  `{ name, description, parameters, output: { schema }, execute(args, exec), isConcurrencySafe }`.
-  `tools/pre-execute` is admission-only; the child's first `agent/pre-step`
+  `Phronia dsh host: phronia_dispatch=yes|no; phronia_wait=yes|no; subagent_background=supported|foreground-only|unknown`.
+  The workflow reads those concrete flags instead of guessing about the host
+  profile. `phronia_dispatch=yes` means the public activation API is
+  registered; `no` means the workflow uses the guarded native `subagent`
+  fallback. `subagent_background` follows the harness version; unknown
+  versions render `unknown` and the workflow dispatches foreground.
+- `phronia_dispatch` and `phronia_wait` are registered with the official dsh
+  `ToolDefinition` shape: `{ name, description, parameters, output: { schema,
+  render }, execute(args, exec), isConcurrencySafe, timeoutMs? }`.
+  `phronia_dispatch` calls `ctx.subagents.startActivation` and returns the
+  host-proven `childId`; `phronia_wait` checks the settlement ledger before
+  subscribing to live `subagent/end`. `tools/pre-execute` remains
+  admission-only for the native fallback; the child's first `agent/pre-step`
   performs the context push.
 - `phronia doctor --platform dsh --fix` repairs project dsh template drift
   (missing or pristine files) and keeps user-modified files. It never writes a

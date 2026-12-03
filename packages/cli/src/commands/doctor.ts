@@ -90,6 +90,10 @@ export interface DoctorPluginReport {
   ageMs: number | null;
   stale: boolean;
   schemaDrift: boolean;
+  /** `phronia_dispatch` tool availability (dsh plugin capability). */
+  dispatch: boolean;
+  /** `phronia_wait` tool availability (dsh plugin capability). */
+  wait: boolean;
   reason?: string;
 }
 
@@ -700,6 +704,19 @@ export function runDoctorCommand(options: DoctorOptions): number {
         if (plugin.schemaDrift) {
           lines.push(`  plugin schema drift: ${plugin.reason ?? "adapter/context mismatch"}`);
         }
+        if (platform.id === "dsh") {
+          lines.push(
+            `  plugin tools phronia_dispatch=${plugin.dispatch ? "yes" : "no"} phronia_wait=${plugin.wait ? "yes" : "no"}`,
+          );
+          if (!plugin.dispatch) {
+            lines.push(
+              "  dispatch fallback: native subagent tool with tools/pre-execute admission and child first-step context",
+            );
+          }
+          if (!plugin.wait) {
+            lines.push("  wait fallback: foreground dispatch (no phronia_wait)");
+          }
+        }
       } else {
         lines.push(
           `  plugin none — run \`phronia dsh install --profile <name>\` to enable session and workflow context`,
@@ -906,6 +923,8 @@ function pluginReport(
       ageMs: null,
       stale: false,
       schemaDrift: false,
+      dispatch: false,
+      wait: false,
     };
   }
   const drift = pluginDriftReason(evidence, selectedAdapterId);
@@ -922,6 +941,8 @@ function pluginReport(
     ageMs,
     stale: isHostEvidenceStale(ageMs, HOST_EVIDENCE_STALE_MS),
     schemaDrift: drift !== null,
+    dispatch: evidence.capabilities.dispatch === true,
+    wait: evidence.capabilities.wait === true,
     ...(drift === null ? {} : { reason: drift }),
   };
 }

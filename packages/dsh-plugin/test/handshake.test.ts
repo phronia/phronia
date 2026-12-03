@@ -15,6 +15,7 @@ const capabilities: DshHandshakeCapabilities = {
   subagentContext: false,
   dispatchAdmission: "inject",
   shellIdentity: true,
+  dispatch: false,
   wait: false,
   commands: false,
   subagentBackground: "unknown",

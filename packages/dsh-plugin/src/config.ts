@@ -43,6 +43,12 @@ export interface DshPluginConfig {
    * project-side `dsh --version` probe for adapter selection.
    */
   harnessVersion?: string | null;
+  /**
+   * Registered `ctx.subagents` provider used by `phronia_dispatch`. The base
+   * dsh profile registers `spawn` and `fork`; override only when a profile
+   * renames the provider. An unavailable provider fails closed with a reason.
+   */
+  dispatchProvider?: string;
 }
 
 export interface ResolvedDshPluginConfig {
@@ -55,6 +61,7 @@ export interface ResolvedDshPluginConfig {
   subagentToolNames: readonly string[];
   dispatchAdmission: "block" | "ask";
   harnessVersion: string | null;
+  dispatchProvider: string;
 }
 
 export const DEFAULT_MAX_BYTES = 48 * 1024;
@@ -83,6 +90,7 @@ export function resolveConfig(
     dispatchAdmission:
       config?.dispatchAdmission === "ask" ? "ask" : "block",
     harnessVersion: nonEmpty(config?.harnessVersion),
+    dispatchProvider: nonEmpty(config?.dispatchProvider) ?? "spawn",
   };
 }
 

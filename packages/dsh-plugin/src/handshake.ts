@@ -28,6 +28,8 @@ export interface DshHandshakeCapabilities {
   subagentContext: boolean;
   dispatchAdmission: "block" | "ask" | "inject";
   shellIdentity: boolean;
+  /** `phronia_dispatch` is registered and the host exposes a public start API. */
+  dispatch: boolean;
   wait: boolean;
   commands: boolean;
   subagentBackground: "supported" | "foreground-only" | "unknown";

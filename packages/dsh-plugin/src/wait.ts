@@ -1,15 +1,28 @@
 /**
- * `phronia_wait` — event-driven child settlement.
+ * `phronia_wait` — ledger-first child settlement.
  *
- * The tool subscribes to the direct child's `subagent/end` before waiting and
- * resolves on the first matching settlement. It never polls, sleeps, calls
- * `job_output`, or lists agents repeatedly. A settlement from a different
- * parent session is ignored; a stale or ambiguous name is fail-closed.
+ * Resolution order:
+ *   1. `subagent_id` -> the plugin-global settlement ledger.
+ *   2. `name` -> the ledger's parent-scoped dispatch map, then the host catalog.
+ *   3. A recorded settlement is returned immediately, even when the child
+ *      settled before the parent called wait.
+ *   4. Otherwise the tool subscribes to the live direct-child `subagent/end`
+ *      and returns on that settlement.
+ *   5. An unknown or cross-parent child fails closed with a reason.
+ *
+ * The tool never polls, sleeps, calls `job_output`, or lists agents repeatedly.
+ * The host `timeoutMs` is a last-resort guard, not the primary path.
  */
 
 import type { DiagnosticSink } from "./diagnostics.js";
 import type { ResolvedDshPluginConfig } from "./config.js";
 import { DSH_EVENT_SUBAGENT_END } from "./compat.js";
+import {
+  settlementStateOf,
+  SettlementLedger,
+  type Settlement,
+  type SettlementState,
+} from "./ledger.js";
 import {
   asRecord,
   isAbortSignal,
@@ -24,13 +37,7 @@ import type {
   DshToolsService,
 } from "./tools.js";
 
-export type WaitState =
-  | "completed"
-  | "failed"
-  | "aborted"
-  | "refused"
-  | "max-tokens"
-  | "unknown";
+export type WaitState = SettlementState;
 
 export interface DshSubagentEntry {
   id?: string;
@@ -45,6 +52,15 @@ export interface DshSubagentEntry {
   result?: unknown;
   reportPath?: string;
   report_path?: string;
+}
+
+export interface DshSubagentCatalogEntry {
+  id?: string;
+  name?: string;
+  path?: string;
+  parentId?: string;
+  depth?: number;
+  kind?: string;
 }
 
 export interface DshSubagentService {
@@ -63,13 +79,28 @@ export interface DshSubagentService {
   list?: () =>
     | readonly DshSubagentEntry[]
     | Promise<readonly DshSubagentEntry[]>;
+  /**
+   * Official dsh discovery: recursively list parent-catalog children under a
+   * root session. Used once to prove an id/name belongs to this parent and to
+   * fail closed on an unknown child without polling.
+   */
+  listDescendants?: (
+    rootSessionId: string,
+    signal?: AbortSignal,
+  ) =>
+    | readonly DshSubagentCatalogEntry[]
+    | Promise<readonly DshSubagentCatalogEntry[]>;
 }
+
+/** Where a wait result came from. `ledger` is the replayable Phronia record. */
+export type WaitSource = "ledger" | "host" | "live" | "unknown";
 
 export interface WaitToolResult {
   subagentId: string;
   state: WaitState;
   reason?: string;
   reportPath?: string;
+  source?: WaitSource;
 }
 
 export interface WaitHost extends DiagnosticSink {
@@ -89,6 +120,8 @@ export interface WaitRuntime {
 export interface WaitDeps {
   on?: (event: string, handler: DshEventHandler) => DisposableLike;
   subagents?: DshSubagentService;
+  /** Plugin-global settlement ledger registered in `apply`. */
+  ledger?: SettlementLedger;
 }
 
 const WAIT_TOOL_NAME = "phronia_wait";
@@ -97,7 +130,8 @@ const WAIT_INPUT_SCHEMA = {
   properties: {
     subagent_id: {
       type: "string",
-      description: "Direct child session id returned by the subagent tool",
+      description:
+        "Direct child session id returned by phronia_dispatch or the subagent tool",
     },
     name: {
       type: "string",
@@ -123,6 +157,10 @@ const WAIT_OUTPUT_SCHEMA = {
     },
     reason: { type: "string" },
     reportPath: { type: "string" },
+    source: {
+      type: "string",
+      enum: ["ledger", "host", "live", "unknown"],
+    },
   },
   required: ["subagentId", "state"],
   additionalProperties: false,
@@ -135,12 +173,13 @@ export function createWaitTool(
 ): WaitRuntime {
   const registerEvent = deps.on ?? host.on;
   const subagents = deps.subagents ?? host.subagents;
+  const ledger = deps.ledger;
   const pending = new Map<string, () => void>();
 
   const definition: DshToolDefinition = {
     name: WAIT_TOOL_NAME,
     description:
-      "Wait for a direct Phronia sub-agent to settle. Returns its session id, terminal state, reason, and report path. Fails closed on any non-success state.",
+      "Wait for a direct Phronia sub-agent to settle. Pass the child session id returned by phronia_dispatch. Returns the terminal state, reason, report path, and whether the result came from the replayable ledger. Fails closed on any non-success state.",
     parameters: WAIT_INPUT_SCHEMA,
     output: {
       schema: WAIT_OUTPUT_SCHEMA,
@@ -149,10 +188,11 @@ export function createWaitTool(
       ],
     },
     isConcurrencySafe: () => true,
-    // A child spawned by the plain `subagent` tool may settle before the
-    // parent calls wait and may not expose a catalog settlement record. The
-    // host timeout policy aborts exec.signal, and the waiter returns a
-    // fail-closed `aborted` result instead of hanging forever.
+    // A child spawned by the plain `subagent` tool may settle before the parent
+    // calls wait and may not expose a catalog settlement record. The host
+    // timeout policy aborts exec.signal, and the waiter returns a fail-closed
+    // `aborted` result instead of hanging forever. The ledger path normally
+    // returns well before this guard.
     timeoutMs: 120_000,
     execute: async (rawInput: unknown, rawContext?: unknown) => {
       const input = asRecord(rawInput);
@@ -173,19 +213,95 @@ export function createWaitTool(
           subagentId: "",
           state: "unknown",
           reason: "subagent_id is required",
+          source: "unknown",
         } satisfies WaitToolResult;
       }
 
       const context = asRecord(rawContext);
-      const parent =
-        parentSessionIdFromPayload(context ?? {}) ??
-        stringValue(context?.sessionId) ??
-        stringValue(context?.parentSessionId) ??
-        stringValue(input?.parent_session_id) ??
-        stringValue(input?.parentSessionId);
+      const parent = parentSessionIdOfContext(context, input);
+
+      // 1. Ledger by child id: a late wait returns the real terminal state.
+      if (idValue) {
+        const recorded = ledger?.getById(idValue, parent) ?? null;
+        if (recorded) return settlementToWait(recorded, "ledger");
+        const owner = ledger?.parentOf(idValue) ?? null;
+        if (owner !== null && parent !== null && owner !== parent) {
+          return {
+            subagentId: idValue,
+            state: "unknown",
+            reason: "subagent belongs to a different parent session",
+            source: "unknown",
+          } satisfies WaitToolResult;
+        }
+      }
+
+      // 2. Ledger by name (dispatch record), then the live/catalog path.
+      let nameResolvedId: string | null = null;
+      if (!idValue && nameValue) {
+        const recorded = ledger?.getByName(nameValue, parent) ?? null;
+        if (recorded) return settlementToWait(recorded, "ledger");
+        // A dispatch under this parent is ours even if another parent recorded
+        // the same display name.
+        nameResolvedId = ledger?.dispatchIdByName(nameValue, parent) ?? null;
+        if (nameResolvedId) {
+          const byId = ledger?.getById(nameResolvedId, parent) ?? null;
+          if (byId) return settlementToWait(byId, "ledger");
+        } else {
+          const owner = ledger?.parentOfName(nameValue) ?? null;
+          if (owner !== null && parent !== null && owner !== parent) {
+            return {
+              subagentId: nameValue,
+              state: "unknown",
+              reason: "subagent name belongs to a different parent session",
+              source: "unknown",
+            } satisfies WaitToolResult;
+          }
+        }
+      }
+
+      // 3. One catalog read proves an id/name belongs to this parent. This is
+      // how an unknown child fails closed instead of waiting for the timeout.
+      let resolvedId = idValue ?? nameResolvedId;
+      if (resolvedId) {
+        if (!ledger?.has(resolvedId)) {
+          const catalog = await catalogLookup(subagents, parent, {
+            id: resolvedId,
+          });
+          if (catalog.checked && !catalog.found) {
+            return {
+              subagentId: resolvedId,
+              state: "unknown",
+              reason: `no subagent with id ${resolvedId} under the parent session`,
+              source: "unknown",
+            } satisfies WaitToolResult;
+          }
+        }
+      } else if (nameValue) {
+        const catalog = await catalogLookup(subagents, parent, {
+          name: nameValue,
+        });
+        if (catalog.checked) {
+          if (catalog.found && catalog.id) {
+            resolvedId = catalog.id;
+          } else {
+            return {
+              subagentId: nameValue,
+              state: "unknown",
+              reason:
+                catalog.reason ??
+                `no subagent named ${nameValue} under the parent session`,
+              source: "unknown",
+            } satisfies WaitToolResult;
+          }
+        }
+      }
+
       const resolution = await resolveSubagent(
         subagents,
-        { id: idValue, name: idValue ? null : nameValue },
+        {
+          id: resolvedId,
+          name: resolvedId ? null : nameValue,
+        },
         parent,
       );
       if (resolution.entry === null) {
@@ -193,11 +309,12 @@ export function createWaitTool(
           subagentId: resolution.id ?? requested,
           state: "unknown",
           reason: resolution.reason,
+          source: "unknown",
         } satisfies WaitToolResult;
       }
       const childId = resolution.id;
       const settled = await existingSettlement(subagents, childId);
-      if (settled) return settled;
+      if (settled) return { ...settled, source: "host" };
 
       const signal =
         abortSignal(context?.signal) ?? abortSignal(input?.signal);
@@ -206,6 +323,7 @@ export function createWaitTool(
           subagentId: childId,
           state: "aborted",
           reason: "wait aborted",
+          source: "unknown",
         } satisfies WaitToolResult;
       }
 
@@ -214,6 +332,7 @@ export function createWaitTool(
           subagentId: childId,
           state: "unknown",
           reason: "subagent/end is unavailable",
+          source: "unknown",
         } satisfies WaitToolResult;
       }
 
@@ -237,6 +356,7 @@ export function createWaitTool(
             subagentId: childId,
             state: "aborted",
             reason: "wait aborted",
+            source: "unknown",
           });
         };
         signal?.addEventListener?.("abort", onAbort, { once: true });
@@ -250,17 +370,23 @@ export function createWaitTool(
           if (eventParent !== null && parent !== null && eventParent !== parent) {
             return;
           }
-          finish(settlementResult(eventChild ?? childId, record));
+          finish({
+            ...settlementResult(eventChild ?? childId, record),
+            source: "live",
+          });
         });
         listeners.dispose =
           typeof disposable === "function"
             ? disposable
             : () => disposable?.dispose?.();
-        pending.set(key, () => finish({
-          subagentId: childId,
-          state: "aborted",
-          reason: "wait disposed",
-        }));
+        pending.set(key, () =>
+          finish({
+            subagentId: childId,
+            state: "aborted",
+            reason: "wait disposed",
+            source: "unknown",
+          }),
+        );
       });
     },
   };
@@ -276,70 +402,14 @@ export function createWaitTool(
 }
 
 export function terminalStateOf(payload: Record<string, unknown>): WaitState {
-  const result = asRecord(payload.result) ?? asRecord(payload.output);
-  // Official `SubagentRunEndInfo` carries a terminal `stopReason`. Keep the
-  // structural fallbacks for hosts that expose `reason`/`status` instead.
-  const reason =
-    stringValue(payload.stopReason) ??
-    stringValue(payload.stop_reason) ??
-    stringValue(payload.reason) ??
-    stringValue(payload.status) ??
-    stringValue(payload.state) ??
-    stringValue(payload.outcome) ??
-    stringValue(result?.stopReason) ??
-    stringValue(result?.reason) ??
-    stringValue(result?.status) ??
-    stringValue(result?.state) ??
-    stringValue(result?.outcome);
-  const normalized = reason?.toLowerCase().replace(/[\s_]+/g, "-") ?? "";
-
-  if (
-    result?.maxTokens === true ||
-    result?.max_tokens === true ||
-    normalized.includes("max-token") ||
-    (normalized.includes("max") && normalized.includes("token"))
-  ) {
-    return "max-tokens";
-  }
-  if (result?.refusal === true || result?.refused === true || normalized.includes("refus")) {
-    return "refused";
-  }
-  if (normalized.includes("abort") || normalized.includes("cancel")) {
-    return "aborted";
-  }
-  if (
-    payload.error !== undefined ||
-    result?.error !== undefined ||
-    normalized.includes("fail") ||
-    normalized.includes("error")
-  ) {
-    return "failed";
-  }
-  if (
-    normalized.includes("complete") ||
-    normalized.includes("success") ||
-    normalized === "ok" ||
-    normalized === "done" ||
-    payload.success === true ||
-    result?.success === true ||
-    result?.ok === true
-  ) {
-    return "completed";
-  }
-  if (normalized === "") {
-    if (payload.success === false || result?.success === false || result?.ok === false) {
-      return "failed";
-    }
-    return "completed";
-  }
-  return "unknown";
+  return settlementStateOf(payload);
 }
 
 export function settlementResult(
   childId: string,
   payload: Record<string, unknown>,
 ): WaitToolResult {
-  const state = terminalStateOf(payload);
+  const state = settlementStateOf(payload);
   const result = asRecord(payload.result) ?? asRecord(payload.output);
   const reason =
     firstString(
@@ -365,6 +435,82 @@ export function settlementResult(
     state,
     ...(reason ? { reason } : {}),
     ...(reportPath ? { reportPath } : {}),
+  };
+}
+
+function settlementToWait(
+  settlement: Settlement,
+  source: WaitSource,
+): WaitToolResult {
+  return {
+    subagentId: settlement.childId,
+    state: settlement.state,
+    ...(settlement.reason ? { reason: settlement.reason } : {}),
+    ...(settlement.reportPath ? { reportPath: settlement.reportPath } : {}),
+    source,
+  };
+}
+
+interface CatalogLookup {
+  /** Whether the catalog could be read; false means "cannot prove". */
+  checked: boolean;
+  found: boolean;
+  id?: string;
+  reason?: string;
+}
+
+/**
+ * Read the parent catalog once to prove a child belongs to this parent or to
+ * fail closed on an unknown id/name. An unavailable catalog is not a proof and
+ * leaves the live `subagent/end` path available.
+ */
+async function catalogLookup(
+  service: DshSubagentService | undefined,
+  parent: string | null,
+  request: { id?: string; name?: string },
+): Promise<CatalogLookup> {
+  if (!service || typeof service.listDescendants !== "function") {
+    return { checked: false, found: false };
+  }
+  if (!parent) return { checked: false, found: false };
+  let entries: readonly DshSubagentCatalogEntry[];
+  try {
+    entries = await service.listDescendants(parent);
+  } catch {
+    return { checked: false, found: false };
+  }
+  const rows = entries.filter(
+    (entry) =>
+      stringValue(entry.id) !== null &&
+      // Wait resolves direct children only; a deeper id/name is not a valid
+      // settlement target for this parent.
+      (entry.depth === undefined || entry.depth === 1) &&
+      (entry.parentId === undefined || entry.parentId === parent),
+  );
+  if (request.id) {
+    const found = rows.some((entry) => stringValue(entry.id) === request.id);
+    return { checked: true, found, ...(found ? { id: request.id } : {}) };
+  }
+  const name = request.name ?? "";
+  const matches = rows.filter((entry) => {
+    const candidate = stringValue(entry.name);
+    const path = stringValue(entry.path);
+    return (
+      candidate === name ||
+      path === name ||
+      path?.split("/").pop() === name
+    );
+  });
+  if (matches.length === 1) {
+    const id = stringValue(matches[0].id) ?? undefined;
+    return { checked: true, found: id !== undefined, ...(id ? { id } : {}) };
+  }
+  return {
+    checked: true,
+    found: false,
+    ...(matches.length > 1
+      ? { reason: "ambiguous subagent name; use a session id" }
+      : {}),
   };
 }
 
@@ -474,6 +620,25 @@ function parentMismatch(
     return "subagent belongs to a different parent session";
   }
   return null;
+}
+
+function parentSessionIdOfContext(
+  context: Record<string, unknown> | null,
+  input: Record<string, unknown> | null,
+): string | null {
+  if (context) {
+    return (
+      sessionIdFromPayload(context) ??
+      parentSessionIdFromPayload(context) ??
+      stringValue(context.sessionId) ??
+      stringValue(context.sessionID) ??
+      stringValue(context.parentSessionId)
+    );
+  }
+  return (
+    stringValue(input?.parent_session_id) ??
+    stringValue(input?.parentSessionId)
+  );
 }
 
 function childIdFromEvent(payload: Record<string, unknown>): string | null {

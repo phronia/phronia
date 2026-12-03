@@ -17,6 +17,7 @@ describe("dsh plugin config", () => {
       subagentToolNames: ["subagent"],
       dispatchAdmission: "block",
       harnessVersion: null,
+      dispatchProvider: "spawn",
     });
   });
 
@@ -43,6 +44,7 @@ describe("dsh plugin config", () => {
       subagentToolNames: ["task"],
       dispatchAdmission: "ask",
       harnessVersion: "0.2.2",
+      dispatchProvider: "spawn",
     });
   });
 

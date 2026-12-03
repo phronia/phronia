@@ -30,6 +30,7 @@ const handshake: DshHandshakeMeta = {
     subagentContext: true,
     dispatchAdmission: "block",
     shellIdentity: true,
+    dispatch: true,
     wait: true,
     commands: true,
     subagentBackground: "supported",

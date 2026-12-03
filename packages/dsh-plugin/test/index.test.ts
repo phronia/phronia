@@ -37,6 +37,7 @@ const capabilities: DshHandshakeCapabilities = {
   subagentContext: false,
   dispatchAdmission: "inject",
   shellIdentity: true,
+  dispatch: false,
   wait: false,
   commands: false,
   subagentBackground: "unknown",
@@ -118,7 +119,7 @@ describe("dsh plugin lifecycle", () => {
   it("registers pre-step and shell identity and unwinds on dispose", () => {
     const fake = fakeContext();
     apply(fake.ctx);
-    expect([...fake.handlers.keys()]).toEqual(["agent/pre-step"]);
+    expect([...fake.handlers.keys()]).toEqual(["subagent/end", "agent/pre-step"]);
     expect(fake.shellSpecs).toHaveLength(1);
     expect(fake.shellSpecs[0].resolve({ agent: { session: { header: { id: "s1" } } } })).toEqual({
       DSH_PHRONIA_CONTEXT_ID: "dsh_s1",
@@ -336,17 +337,24 @@ describe("dsh plugin lifecycle", () => {
           return vi.fn();
         },
       },
-      subagents: {},
+      subagents: {
+        startActivation: vi.fn(),
+        getProvider: () => ({}),
+      },
     });
     expect([...fake.handlers.keys()].sort()).toEqual([
       "agent/pre-step",
+      "subagent/end",
       "tools/pre-execute",
     ]);
-    expect(tools.map((tool) => tool.name)).toEqual(["phronia_wait"]);
+    expect(tools.map((tool) => tool.name)).toEqual([
+      "phronia_wait",
+      "phronia_dispatch",
+    ]);
     expect(commands).toHaveLength(3);
     expect(fake.disposeCallbacks).toHaveLength(1);
     fake.disposeCallbacks[0]();
-    expect(toolDispose).toHaveBeenCalledTimes(1);
+    expect(toolDispose).toHaveBeenCalledTimes(2);
   });
 
   it("adds the concrete host capability line to injected context", async () => {
@@ -378,6 +386,7 @@ describe("dsh plugin lifecycle", () => {
     await handler(payload, () => "next");
     const rendered = JSON.stringify(payload.messages[0]);
     expect(rendered).toContain("Phronia dsh host:");
+    expect(rendered).toContain("phronia_dispatch=no");
     expect(rendered).toContain("phronia_wait=yes");
     expect(rendered).toContain("subagent_background=foreground-only");
   });

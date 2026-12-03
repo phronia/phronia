@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { resolveConfig } from "../src/config.js";
+import { SettlementLedger } from "../src/ledger.js";
 import {
   createWaitTool,
   type DshSubagentEntry,
@@ -11,10 +12,15 @@ function fakeHost(options: {
   entries?: DshSubagentEntry[];
   get?: (id: string) => DshSubagentEntry | null;
   noService?: boolean;
+  listDescendants?: (root: string) => readonly { id?: string; name?: string; path?: string }[];
+  ledger?: SettlementLedger;
 } = {}) {
   const handlers = new Map<string, (payload: unknown) => unknown>();
   const dispose = vi.fn();
   const list = vi.fn(() => options.entries ?? []);
+  const listDescendants = options.listDescendants
+    ? vi.fn(options.listDescendants)
+    : undefined;
   const on = vi.fn((event: string, handler: (payload: unknown) => unknown) => {
     handlers.set(event, handler);
     return dispose;
@@ -23,6 +29,7 @@ function fakeHost(options: {
     ? undefined
     : {
         list,
+        ...(listDescendants ? { listDescendants } : {}),
         ...(options.get ? { get: options.get } : {}),
       };
   const host = {
@@ -33,8 +40,9 @@ function fakeHost(options: {
   const wait = createWaitTool(host, resolveConfig(undefined), {
     on,
     ...(subagents ? { subagents } : {}),
+    ...(options.ledger ? { ledger: options.ledger } : {}),
   });
-  return { host, handlers, dispose, list, wait };
+  return { host, handlers, dispose, list, listDescendants, wait };
 }
 
 async function settle(
@@ -240,4 +248,130 @@ describe("phronia_wait", () => {
       reportPath: "/tmp/report.md",
     });
   });
+
+  it("returns a late settlement from the ledger without subscribing", async () => {
+    const ledger = new SettlementLedger();
+    ledger.recordDispatch({
+      childId: "child-1",
+      parentSessionId: "parent",
+      name: "impl-1",
+    });
+    ledger.recordEnd({
+      id: "child-1",
+      parentSessionId: "parent",
+      stopReason: "completed",
+    });
+    const { handlers, wait } = fakeHost({ noService: true, ledger });
+    const result = (await wait.definition.execute(
+      { subagent_id: "child-1" },
+      { sessionId: "parent" },
+    )) as WaitToolResult;
+    expect(result).toMatchObject({
+      subagentId: "child-1",
+      state: "completed",
+      source: "ledger",
+    });
+    expect(handlers.has("subagent/end")).toBe(false);
+    expect(wait.pending()).toBe(0);
+  });
+
+  it("replays a late non-success settlement from the ledger", async () => {
+    const ledger = new SettlementLedger();
+    ledger.recordDispatch({
+      childId: "child-2",
+      parentSessionId: "parent",
+      name: "impl-2",
+    });
+    ledger.recordEnd({
+      id: "child-2",
+      parentSessionId: "parent",
+      stopReason: "error",
+    });
+    const { wait } = fakeHost({ noService: true, ledger });
+    const result = (await wait.definition.execute(
+      { subagent_id: "child-2" },
+      { sessionId: "parent" },
+    )) as WaitToolResult;
+    expect(result).toMatchObject({
+      subagentId: "child-2",
+      state: "failed",
+      reason: "error",
+      source: "ledger",
+    });
+  });
+
+  it("resolves a name through the ledger dispatch map", async () => {
+    const ledger = new SettlementLedger();
+    ledger.recordDispatch({
+      childId: "child-1",
+      parentSessionId: "parent",
+      name: "phronia-agent-implement",
+    });
+    ledger.recordEnd({
+      id: "child-1",
+      parentSessionId: "parent",
+      stopReason: "completed",
+    });
+    const { wait } = fakeHost({ noService: true, ledger });
+    const result = (await wait.definition.execute(
+      { name: "phronia-agent-implement" },
+      { sessionId: "parent" },
+    )) as WaitToolResult;
+    expect(result).toMatchObject({
+      subagentId: "child-1",
+      state: "completed",
+      source: "ledger",
+    });
+  });
+
+  it("fails closed on a cross-parent child id without waiting", async () => {
+    const ledger = new SettlementLedger();
+    ledger.recordDispatch({
+      childId: "child-1",
+      parentSessionId: "parent-1",
+      name: "impl-1",
+    });
+    ledger.recordEnd({
+      id: "child-1",
+      parentSessionId: "parent-1",
+      stopReason: "completed",
+    });
+    const { wait } = fakeHost({ noService: true, ledger });
+    const result = (await wait.definition.execute(
+      { subagent_id: "child-1" },
+      { sessionId: "parent-2" },
+    )) as WaitToolResult;
+    expect(result).toMatchObject({ subagentId: "child-1", state: "unknown" });
+    expect(result.reason).toContain("different parent");
+    expect(wait.pending()).toBe(0);
+  });
+
+  it("fails closed on an unknown child id proven by the parent catalog", async () => {
+    const { wait, listDescendants } = fakeHost({
+      listDescendants: () => [{ id: "someone-else", name: "other" }],
+    });
+    const result = (await wait.definition.execute(
+      { subagent_id: "missing-child" },
+      { sessionId: "parent" },
+    )) as WaitToolResult;
+    expect(result).toMatchObject({
+      subagentId: "missing-child",
+      state: "unknown",
+      source: "unknown",
+    });
+    expect(result.reason).toContain("no subagent with id");
+    expect(listDescendants).toHaveBeenCalledTimes(1);
+    expect(wait.pending()).toBe(0);
+  });
+
+  it("fails closed on an unknown name proven by the parent catalog", async () => {
+    const { wait } = fakeHost({ listDescendants: () => [] });
+    const result = (await wait.definition.execute(
+      { name: "missing-name" },
+      { sessionId: "parent" },
+    )) as WaitToolResult;
+    expect(result).toMatchObject({ state: "unknown", source: "unknown" });
+    expect(result.reason).toContain("no subagent named");
+  });
+
 });

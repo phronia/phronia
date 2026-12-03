@@ -86,6 +86,7 @@ export function hostCapabilityLine(
 ): string {
   return [
     "Phronia dsh host:",
+    `phronia_dispatch=${capabilities.dispatch ? "yes" : "no"};`,
     `phronia_wait=${capabilities.wait ? "yes" : "no"};`,
     `subagent_background=${capabilities.subagentBackground}`,
   ].join(" ");

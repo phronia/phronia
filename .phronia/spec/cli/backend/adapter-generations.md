@@ -97,9 +97,13 @@ Core reads it through `readHostEvidence(root, platform)` and
   `block` only for a verified `dispatchAdmission: "block"` (the plugin records
   it only after the fake-host admission proof test; `ask` is recorded when the
   profile requires approval and is treated as `inject` by core);
-- `subagent/end` + `commands` -> evidence-only capabilities (`wait`,
-  `commands`, `subagentBackground`) that `doctor` and the workflow consume;
-  they do not add a core behavior binding beyond `subagentContext`.
+- `subagent/end` + `commands` -> evidence-only capabilities (`dispatch`,
+  `wait`, `commands`, `subagentBackground`) that `doctor` and the workflow
+  consume; they do not add a core behavior binding beyond `subagentContext`.
+  `dispatch: true` is recorded only when `phronia_dispatch` registered against
+  a public `ctx.subagents.startActivation`; `wait: true` covers the ledger-first
+  `phronia_wait`. The event list carries `tool/phronia_dispatch` as the plugin
+  capability label while `subagent/end` proves the settlement listener.
 
 `featureStatus` accepts the same evidence and reports
 `requires @phronia/dsh <event>` plus the explicit install command when the

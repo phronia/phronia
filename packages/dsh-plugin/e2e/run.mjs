@@ -14,17 +14,27 @@
  *                                  `DSH_E2E_REQUIRED=1`, which fails.
  *   - `DSH_E2E_REQUIRED=1` alone implies `DSH_E2E=1`; a missing host then
  *                                  fails so CI can require the harness.
- *   - `DSH_E2E=1`, `dsh` present -> temp `DSH_HOME`, temp project, local
- *                                   `file:` install into the `headless`
- *                                   profile, scripted headless session(s), and
- *                                   assertions over host transcripts.
+ *   - `DSH_E2E=1`, `dsh` present -> temp `HOME` + `DSH_HOME`, temp project,
+ *                                   local `file:` install into the `headless`
+ *                                   profile, scripted headless sessions, and
+ *                                   assertions over decompressed session data.
  *
- * No network by default: the plugin install uses `file:<abs>`, and the host
- * must already be on PATH. The harness fails loudly when the host produces no
- * marker for a claimed path; it never treats a missing transcript as a pass.
+ * Scenarios:
+ *   A. main context injection.
+ *   B. `phronia_dispatch` on a planning task -> denied before any child.
+ *   C. `phronia_dispatch` -> child context + role skill -> `phronia_wait`
+ *      called after settlement returns `completed` from the ledger.
+ *   D. `phronia_wait` on an unknown child -> fail closed, no timeout.
+ *
+ * Assertions read model/child output and decompressed `.zstd` session logs,
+ * never a compressed transcript. No network by default: the plugin install
+ * uses `file:<abs>`, and the host must already be on PATH. The harness fails
+ * loudly when the host produces no marker for a claimed path; it never treats
+ * a missing transcript as a pass.
  */
 
 import { spawnSync } from "node:child_process";
+import zlib from "node:zlib";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -40,9 +50,8 @@ const DSH_E2E = process.env.DSH_E2E === "1" || DSH_E2E_REQUIRED;
 const PASS_PREFIX = "dsh-e2e:";
 const REMINDER_MARKER = 'source="phronia"';
 const CHILD_MARKER = "<!-- phronia-dsh:";
-const DENY_MARKER = "Phronia dispatch denied";
-const ASK_MARKER = "Phronia dispatch requires approval";
-const WAIT_MARKER = "phronia_wait";
+const DENY_CODE = "DISPATCH_TASK_NOT_IN_PROGRESS";
+const ROLE_SKILL_HEADING = "# phronia-agent-implement";
 const EVIDENCE_REL = path.join(".phronia", ".runtime", "harness", "dsh.plugin.json");
 
 function log(message) {
@@ -156,35 +165,61 @@ function writeTaskProject(root, options) {
       `${JSON.stringify({ current_task: `.phronia/tasks/${taskId}` })}\n`,
     );
   }
+  // Minimal child role skill so the child can prove it loaded exactly one role.
+  writeFile(
+    path.join(root, ".dsh", "skills", "phronia-agent-implement", "SKILL.md"),
+    [
+      "---",
+      "name: phronia-agent-implement",
+      "description: E2E child-only implement role",
+      "user-invocable: false",
+      "---",
+      "",
+      ROLE_SKILL_HEADING,
+      "",
+      "You are the dsh E2E implement role. Read this skill, report this first",
+      "heading line, and confirm whether you see a Phronia system reminder.",
+      "Do not edit files.",
+      "",
+    ].join("\n"),
+  );
 }
 
 function scenarioPrompt(scenario) {
-  if (scenario === "foreground") {
+  if (scenario === "main") {
     return [
-      "You are running a Phronia dsh end-to-end check.",
+      "You are running a Phronia dsh main-context check.",
       "1. Confirm the Phronia main-session context is present (look for a phronia system reminder).",
-      "2. Dispatch the `phronia-agent-implement` sub-agent with `run_in_background: false`",
-      "   and a prompt whose first line is exactly: Active task: .phronia/tasks/demo-task",
-      "3. Let the child run to completion. Do not call phronia_wait.",
-      "4. Report what happened. Do not poll or sleep.",
+      "2. Do not dispatch any sub-agent and do not call phronia_wait.",
+      "3. Report whether the Phronia reminder is present. Do not poll or sleep.",
     ].join("\n");
   }
   if (scenario === "admission") {
     return [
-      "You are running a Phronia dsh admission check.",
-      "1. Dispatch the `phronia-agent-implement` sub-agent with `run_in_background: false`",
-      "   and a prompt whose first line is exactly: Active task: .phronia/tasks/blocked-task",
-      "2. The task is planning, so the policy must deny or require approval.",
-      "3. Do not retry or work around the denial. Report the decision.",
+      "You are running a Phronia dsh dispatch-admission check.",
+      "1. Call `phronia_dispatch` exactly once with role `implement`, task_ref `.phronia/tasks/blocked-task`,",
+      "   and prompt `Implement the blocked task.`",
+      "2. The task is planning, so the policy must deny the dispatch before a child exists.",
+      "3. Do not retry or work around the denial. Report the returned state, code, and reason.",
+      "4. Do not call phronia_wait. Never poll or sleep.",
+    ].join("\n");
+  }
+  if (scenario === "dispatch-wait") {
+    return [
+      "You are running a Phronia dsh dispatch/wait check.",
+      "1. Call `phronia_dispatch` exactly once with role `implement`, task_ref `.phronia/tasks/demo-task`,",
+      "   and prompt: `Read .dsh/skills/phronia-agent-implement/SKILL.md, report its first heading line, and say whether you see a Phronia system reminder. Do not edit files.`",
+      "2. Read the returned childId. Report it exactly.",
+      "3. Call `phronia_wait` once with subagent_id set to that exact childId.",
+      "4. Call `phronia_wait` a second time with the same subagent_id. This second call happens after the child settled; it must return the recorded state from the ledger, not a timeout.",
+      "5. Report both wait results (state and source), the child heading line, and whether the child saw a Phronia reminder. Never poll or sleep.",
     ].join("\n");
   }
   return [
-    "You are running a Phronia dsh end-to-end check.",
-    "1. Confirm the Phronia main-session context is present.",
-    "2. Dispatch the `phronia-agent-implement` sub-agent in the background with a prompt",
-    "   whose first line is exactly: Active task: .phronia/tasks/demo-task",
-    "3. Do independent work, then call `phronia_wait` once for the child.",
-    "4. Report the settlement. Never poll, sleep, or call job_output.",
+    "You are running a Phronia dsh unknown-child check.",
+    "1. Call `phronia_wait` exactly once with subagent_id `session-does-not-exist`.",
+    "2. The child is unknown; expect an immediate fail-closed state with a reason.",
+    "3. Do not retry, poll, or sleep. Report the returned state and reason.",
   ].join("\n");
 }
 
@@ -216,7 +251,10 @@ function collectTextFiles(root, limit = 5000) {
       const full = path.join(current, entry.name);
       if (entry.isDirectory()) {
         stack.push(full);
-      } else if (TEXT_EXTENSIONS.has(path.extname(entry.name))) {
+      } else if (
+        TEXT_EXTENSIONS.has(path.extname(entry.name)) ||
+        entry.name.endsWith(".jsonl.zstd")
+      ) {
         files.push(full);
       }
     }
@@ -224,35 +262,86 @@ function collectTextFiles(root, limit = 5000) {
   return files;
 }
 
-/** Return every text file under roots that contains `needle`. */
-function grepFiles(roots, needle) {
-  const hits = [];
+function collectStrings(value, out) {
+  if (typeof value === "string") {
+    out.push(value);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const entry of value) collectStrings(entry, out);
+    return;
+  }
+  if (value && typeof value === "object") {
+    for (const entry of Object.values(value)) collectStrings(entry, out);
+  }
+}
+
+/**
+ * dsh appends one zstd frame per commit, so the session log is a concatenated
+ * multi-frame stream. Node's one-shot zstd API decodes only the first frame;
+ * the `zstd` CLI decodes every frame. Fall back to the one-shot API when the
+ * CLI is unavailable.
+ */
+function decompressZstd(file) {
+  const cli = spawnSync("zstd", ["-dc", file], {
+    encoding: "buffer",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (!cli.error && cli.status === 0) {
+    return cli.stdout.toString("utf8");
+  }
+  if (typeof zlib.zstdDecompressSync === "function") {
+    return zlib.zstdDecompressSync(fs.readFileSync(file)).toString("utf8");
+  }
+  throw new Error("zstd is unavailable (install the zstd CLI or use Node >= 22.15)");
+}
+
+/** Read and decompress every text/session file under the roots. */
+function collectSearchText(roots) {
+  const chunks = [];
   for (const root of roots) {
     for (const file of collectTextFiles(root)) {
       let content;
       try {
-        content = fs.readFileSync(file, "utf8");
+        if (file.endsWith(".zstd")) {
+          content = decompressZstd(file);
+        } else {
+          content = fs.readFileSync(file, "utf8");
+        }
       } catch {
         continue;
       }
-      if (content.includes(needle)) {
-        hits.push(file);
+      chunks.push(content);
+      // Session JSONL is escaped when embedded; also search decoded strings so
+      // `"source":"ledger"` is matched even inside JSON-encoded content.
+      if (file.endsWith(".jsonl") || file.endsWith(".jsonl.zstd")) {
+        for (const line of content.split("\n")) {
+          if (line.trim().length === 0) continue;
+          try {
+            const strings = [];
+            collectStrings(JSON.parse(line), strings);
+            chunks.push(strings.join("\n"));
+          } catch {
+            // A torn line is skipped; the raw content was already collected.
+          }
+        }
       }
     }
   }
-  return hits;
+  return chunks.join("\n");
 }
 
-function assertMarker(roots, needle, description) {
-  const hits = grepFiles(roots, needle);
-  if (hits.length === 0) {
-    fail(
-      `no transcript marker for ${description} (looked for ${JSON.stringify(
-        needle,
-      )} under ${roots.join(", ")})`,
-    );
+function assertContains(text, needle, description) {
+  if (!text.includes(needle)) {
+    fail(`missing ${description} (looked for ${JSON.stringify(needle)})`);
   }
-  log(`found ${description} (${hits.length} file${hits.length === 1 ? "" : "s"})`);
+  log(`found ${description}`);
+}
+
+function assertNotContains(text, needle, description) {
+  if (text.includes(needle)) {
+    fail(`unexpected ${description} (found ${JSON.stringify(needle)})`);
+  }
 }
 
 function readEvidence(projectRoot) {
@@ -266,13 +355,44 @@ function readEvidence(projectRoot) {
 }
 
 function assertNoPolling() {
-  const waitSource = fs.readFileSync(path.join(PLUGIN_ROOT, "src", "wait.ts"), "utf8");
-  for (const forbidden of ["setInterval(", "setTimeout(", "job_output(", "poll("]) {
-    if (waitSource.includes(forbidden)) {
-      fail(`wait.ts contains forbidden polling construct: ${forbidden}`);
+  for (const source of ["wait.ts", "dispatch.ts"]) {
+    const content = fs.readFileSync(path.join(PLUGIN_ROOT, "src", source), "utf8");
+    for (const forbidden of ["setInterval(", "setTimeout(", "job_output(", "poll("]) {
+      if (content.includes(forbidden)) {
+        fail(`${source} contains forbidden polling construct: ${forbidden}`);
+      }
     }
   }
-  log("wait.ts has no polling/sleep/job_output construct");
+  log("wait.ts and dispatch.ts have no polling/sleep/job_output construct");
+}
+
+function assertEvidence(project, scenario) {
+  const evidence = readEvidence(project);
+  if (!evidence) {
+    fail(
+      `${scenario}: plugin evidence missing at ${path.join(
+        project,
+        EVIDENCE_REL,
+      )}; the plugin never completed a context call`,
+    );
+  }
+  const events = Array.isArray(evidence.events) ? evidence.events : [];
+  if (!events.includes("agent/pre-step")) {
+    fail(`${scenario}: evidence does not include agent/pre-step: ${events.join(", ")}`);
+  }
+  if (!events.includes("subagent/end")) {
+    fail(`${scenario}: evidence does not include the settlement listener subagent/end: ${events.join(", ")}`);
+  }
+  if (!events.includes("tool/phronia_dispatch")) {
+    fail(`${scenario}: evidence does not include the dispatch registration: ${events.join(", ")}`);
+  }
+  if (evidence.capabilities?.dispatch !== true) {
+    fail(`${scenario}: evidence does not claim phronia_dispatch`);
+  }
+  if (evidence.capabilities?.wait !== true) {
+    fail(`${scenario}: evidence does not claim phronia_wait`);
+  }
+  log(`${scenario}: evidence records dispatch + settlement listener`);
 }
 
 function runScenario({ dshHome, homeRoot, scenario }) {
@@ -340,42 +460,57 @@ function runScenario({ dshHome, homeRoot, scenario }) {
   }
   log(`${scenario}: headless session completed`);
 
-  const evidence = readEvidence(project);
-  if (!evidence) {
-    fail(
-      `${scenario}: plugin evidence missing at ${path.join(
-        project,
-        EVIDENCE_REL,
-      )}; the plugin never completed a context call`,
-    );
-  }
-  const events = Array.isArray(evidence.events) ? evidence.events : [];
-  if (!events.includes("agent/pre-step")) {
-    fail(`${scenario}: evidence does not include agent/pre-step: ${events.join(", ")}`);
-  }
-  log(`${scenario}: evidence records agent/pre-step (${events.join(", ")})`);
+  assertEvidence(project, scenario);
 
-  const roots = [project, dshHome];
-  assertMarker(roots, REMINDER_MARKER, "session-start system reminder");
+  // Search this scenario's decompressed sessions (plus host output), never the
+  // project fixture files. A role skill on disk must not satisfy a claim that
+  // the child read it.
+  const sessionRoot = path.join(dshHome, "sessions");
+  const encodedProject = project.replace(/[/\\:]/g, "-");
+  let sessionDirs = [];
+  try {
+    sessionDirs = fs
+      .readdirSync(sessionRoot)
+      .filter((name) => name.includes(encodedProject))
+      .map((name) => path.join(sessionRoot, name));
+  } catch {
+    sessionDirs = [];
+  }
+  const text = [
+    collectSearchText(sessionDirs),
+    session.stdout ?? "",
+    session.stderr ?? "",
+  ].join("\n");
+  assertContains(text, REMINDER_MARKER, `${scenario}: main context reminder`);
 
-  if (scenario === "admission") {
-    const admissionHit =
-      grepFiles(roots, DENY_MARKER).length > 0 ||
-      grepFiles(roots, ASK_MARKER).length > 0;
-    if (!admissionHit) {
-      fail(
-        `${scenario}: no admission decision transcript; expected a policy deny/ask for the planning task`,
-      );
-    }
-    log(`${scenario}: admission decision observed`);
+  if (scenario === "main") {
     return project;
   }
 
-  assertMarker(roots, CHILD_MARKER, "child first-step context marker");
-
-  if (scenario === "background") {
-    assertMarker(roots, WAIT_MARKER, "phronia_wait settlement");
+  if (scenario === "admission") {
+    assertContains(text, DENY_CODE, "planning-task denial code");
+    assertContains(text, '"state":"denied"', "denied dispatch result");
+    assertNotContains(text, '"state":"started"', "started child in a denied dispatch");
+    return project;
   }
+
+  if (scenario === "dispatch-wait") {
+    assertContains(text, '"state":"started"', "dispatch handle result");
+    const childMatch = /"childId"\s*:\s*"([^"]+)"/.exec(text);
+    if (!childMatch) {
+      fail("dispatch result did not expose a childId");
+    }
+    log(`dispatch returned childId ${childMatch[1]}`);
+    assertContains(text, CHILD_MARKER, "child first-step context marker");
+    assertContains(text, ROLE_SKILL_HEADING, "child role-skill heading");
+    assertContains(text, '"source":"ledger"', "late wait served from the ledger");
+    assertContains(text, '"state":"completed"', "completed settlement");
+    assertNotContains(text, "wait aborted", "wait timeout/abort result");
+    return project;
+  }
+
+  assertContains(text, '"state":"unknown"', "unknown-child fail-closed result");
+  assertContains(text, "no subagent with id", "unknown-child reason");
   return project;
 }
 
@@ -403,29 +538,8 @@ function main() {
 
   try {
     assertNoPolling();
-    // Foreground and admission always run. Background/wait runs only when the
-    // host is in the supported window; otherwise the matrix says foreground-only
-    // and the workflow must not call the wait tool.
-    runScenario({ dshHome, homeRoot, scenario: "foreground" });
-    runScenario({ dshHome, homeRoot, scenario: "admission" });
-    const versionParts = version.match(/(\d+)\.(\d+)\.(\d+)/);
-    const major = versionParts ? Number(versionParts[1]) : null;
-    const minor = versionParts ? Number(versionParts[2]) : null;
-    const patch = versionParts ? Number(versionParts[3]) : null;
-    const backgroundMode =
-      major === 0 && minor === 1
-        ? "supported"
-        : major === 0 && minor === 2 && patch === 0
-          ? "supported"
-          : major === 0 && minor === 2
-            ? "foreground-only"
-            : "unknown";
-    if (backgroundMode === "supported") {
-      runScenario({ dshHome, homeRoot, scenario: "background" });
-    } else {
-      log(
-        `background path not run: dsh ${version} is ${backgroundMode}; foreground dispatch is the contract`,
-      );
+    for (const scenario of ["main", "admission", "dispatch-wait", "unknown"]) {
+      runScenario({ dshHome, homeRoot, scenario });
     }
     log("all real-host assertions passed");
   } finally {

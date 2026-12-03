@@ -25,6 +25,7 @@ import {
   DSH_EVENT_SHELL_ENV,
   DSH_EVENT_SUBAGENT_END,
   DSH_EVENT_TOOLS_PRE_EXECUTE,
+  DSH_EVIDENCE_DISPATCH_TOOL,
   PLUGIN_ID,
   subagentBackgroundForVersion,
 } from "./compat.js";
@@ -43,6 +44,10 @@ import {
   runContextBridge,
   type ContextBridgeResult,
 } from "./context-bridge.js";
+import {
+  createDispatchTool,
+  type DshSubagentsService,
+} from "./dispatch.js";
 import {
   diagnoseOnce,
   diagnostic,
@@ -68,6 +73,7 @@ import {
   type DshStepPayload,
   type RenderedContext,
 } from "./messages.js";
+import { SettlementLedger } from "./ledger.js";
 import {
   cwdFromPayload,
   isSubagentPayload,
@@ -105,12 +111,15 @@ export interface DshSessionProjectionService {
 
 export type DshPreStepHandler = DshEventHandler;
 
+export type DshCombinedSubagentService = DshSubagentService &
+  DshSubagentsService;
+
 export interface DshPluginContext {
   on?: (event: string, handler: DshEventHandler) => DisposableLike;
   shellEnv?: DshShellEnvHost;
   tools?: DshToolsService;
   commands?: DshCommandsService;
-  subagents?: DshSubagentService;
+  subagents?: DshCombinedSubagentService;
   sessionProjections?: DshSessionProjectionService;
   logger?: DshPluginLogger;
   effect?: (fn: () => () => void) => unknown;
@@ -163,6 +172,7 @@ export function apply(
     subagentContext: false,
     dispatchAdmission: "inject",
     shellIdentity: hasShellEnv,
+    dispatch: false,
     wait: false,
     commands: false,
     subagentBackground: subagentBackgroundForVersion(harnessVersion),
@@ -207,6 +217,31 @@ export function apply(
     );
   }
 
+  // The settlement ledger must subscribe before any dispatch can start. It is
+  // the replay authority for a late `phronia_wait`; `subagent/end` itself is
+  // live-only. Registered independently of the tools service so evidence still
+  // records the settlement listener on a degraded profile.
+  const ledger = new SettlementLedger();
+  let ledgerListening = false;
+  if (hasPreStep) {
+    try {
+      trackDisposable(
+        ctx.on?.(DSH_EVENT_SUBAGENT_END, (payload) => {
+          ledger.recordEnd(payload);
+        }),
+        disposers,
+      );
+      ledgerListening = true;
+    } catch (error) {
+      diagnostic(
+        ctx,
+        `subagent/end ledger registration failed: ${errorMessage(error)}; phronia_wait cannot replay a late settlement`,
+      );
+    }
+  }
+  const disposeLedger = (): void => ledger.clear();
+  disposers.push(disposeLedger);
+
   if (hasTools) {
     try {
       const handler = createDispatchHandler(ctx, resolved, handshake, {
@@ -235,10 +270,10 @@ export function apply(
 
   if (hasTools) {
     try {
-      const wait = createWaitTool(ctx, resolved);
+      const wait = createWaitTool(ctx, resolved, { ledger });
       trackDisposable(ctx.tools?.register?.(wait.definition), disposers);
       disposers.push(wait.disposeAll);
-      events.push(DSH_EVENT_SUBAGENT_END);
+      if (ledgerListening) events.push(DSH_EVENT_SUBAGENT_END);
       capabilities.wait = true;
     } catch (error) {
       diagnostic(
@@ -246,6 +281,34 @@ export function apply(
         `phronia_wait registration failed: ${errorMessage(error)}; dispatch foreground instead`,
       );
     }
+  }
+
+  if (hasTools && typeof ctx.subagents?.startActivation === "function") {
+    try {
+      const dispatch = createDispatchTool(
+        { subagents: ctx.subagents, logger: ctx.logger },
+        resolved,
+        handshake,
+        {
+          registry,
+          ledger,
+          writeEvidence: (root, meta) => writeHandshakeFromMeta(root, meta),
+        },
+      );
+      trackDisposable(ctx.tools?.register?.(dispatch.definition), disposers);
+      events.push(DSH_EVIDENCE_DISPATCH_TOOL);
+      capabilities.dispatch = true;
+    } catch (error) {
+      diagnostic(
+        ctx,
+        `phronia_dispatch registration failed: ${errorMessage(error)}; use the native subagent tool`,
+      );
+    }
+  } else if (hasTools) {
+    diagnostic(
+      ctx,
+      "subagents.startActivation is unavailable; phronia_dispatch is not registered and the native subagent fallback is the dispatch path",
+    );
   }
 
   if (hasCommands) {
@@ -506,7 +569,14 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export type { ContextBridgeResult, DshInbox, DshPluginConfig, DshPreToolHandler };
+export type {
+  ContextBridgeResult,
+  DshInbox,
+  DshPluginConfig,
+  DshPreToolHandler,
+};
+export type { DshSubagentsService } from "./dispatch.js";
+export { SettlementLedger } from "./ledger.js";
 
 const plugin = { name, inject, apply };
 export default plugin;

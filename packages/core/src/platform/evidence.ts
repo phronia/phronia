@@ -37,6 +37,8 @@ export interface RuntimeHostEvidenceCapabilities {
   subagentContext?: boolean;
   dispatchAdmission?: DispatchAdmission;
   shellIdentity?: boolean;
+  /** `phronia_dispatch` is registered and returns a stable child id handle. */
+  dispatch?: boolean;
   wait?: boolean;
   commands?: boolean;
   subagentBackground?: SubagentBackground;

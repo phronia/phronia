@@ -19,6 +19,12 @@ export const DSH_EVENT_TOOLS_PRE_EXECUTE = "tools/pre-execute" as const;
 export const DSH_EVENT_SUBAGENT_END = "subagent/end" as const;
 export const DSH_EVENT_SHELL_ENV = "shell/env" as const;
 export const DSH_EVENT_COMMANDS = "commands" as const;
+/**
+ * Evidence label for the `phronia_dispatch` tool registration. This is a
+ * plugin-owned capability fact, not a host event; the ledger listener is
+ * proven by the real `subagent/end` event in the same record.
+ */
+export const DSH_EVIDENCE_DISPATCH_TOOL = "tool/phronia_dispatch" as const;
 
 /**
  * Native subagent tool name(s). This mirrors the `toolNames.subagent` entry in

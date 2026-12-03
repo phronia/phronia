@@ -192,6 +192,68 @@ record them:
   host's wait path (`phronia_wait`) rather than assuming the older foreground
   form. This is an E2E scenario follow-up, not a plugin API gap.
 
+## Terminal dispatch handle and settlement ledger
+
+The 2612.2.3 acceptance proved context/admission/child-context but exposed a
+terminal-state race: the native `subagent` tool returns only a display name,
+the host `subagents` service has no replayable settlement for a plain child,
+and `subagent/end` is live-only. A parent that waited after the child settled
+could only time out. The follow-up (12-03) makes Phronia own both the dispatch
+handle and the settlement record.
+
+**Host API proof (dsh 0.2.2-rc.5).** The installed source confirms:
+
+- `ctx.subagents.startActivation(spec)` is public. It returns
+  `SubagentActivation { childId, name, messageId?, result, dispose() }`, so a
+  real child session id is available without text parsing.
+- `@deepseek-ai/dsh-tool-subagent` calls that same API and returns only
+  `{ kind, name }`; its result does not expose the child id.
+- `subagent/end` carries `SubagentRunEndInfo` with `id` (the child session
+  id), `parentSessionId`, `runId`, `provider`, `local`, `stopReason`, and an
+  optional `lastAssistantMessage`. `stopReason` is
+  `completed | aborted | error | max-tokens | refusal`.
+- The parent `subagent/catalog` projection maps child id -> name; the public
+  `ctx.subagents.listDescendants(rootSessionId)` reads it. Discovery is a
+  single catalog read, not a settlement replay.
+
+**Decision.**
+
+- `phronia_dispatch` is registered only when
+  `typeof ctx.subagents.startActivation === "function"`. It evaluates
+  `phronia context --event subagent-spawn` first; a deny returns a
+  model-visible result and starts no child. An allow starts exactly one child
+  through the public API and returns `{ childId, name, state: "started" }`.
+  The returned id is host-proven; the native `subagent` display name is never
+  used as an id. A missing API/provider fails closed with a reason.
+- A plugin-global `SettlementLedger` subscribes once to `subagent/end` in
+  `apply` before any dispatch. It records `{childId, parentSessionId, name,
+  state, reason, reportPath, at}` with no prompt/task text, is bounded (LRU),
+  parent-scopes names, and is cleared on unload.
+- `phronia_wait` is ledger-first: by child id, then parent-scoped name, then
+  a single parent-catalog read, then live `subagent/end`. A recorded
+  settlement returns immediately (including a wait after settlement); an
+  unknown or cross-parent child fails closed with a reason. The host
+  `timeoutMs` remains a last-resort guard. No polling, sleep, `job_output`, or
+  repeated `list_agents`.
+- The native `subagent` path stays the guarded fallback: `tools/pre-execute`
+  admission and the child's first-step context remain, and the workflow only
+  uses it when the capability line reports `phronia_dispatch=no`. The native
+  path cannot produce a proven child id, so it is never wrapped in a fake
+  handle.
+- Evidence adds `dispatch: true` and the `tool/phronia_dispatch` label while
+  keeping `wait: true` and `subagent/end`. The injected capability line is
+  `Phronia dsh host: phronia_dispatch=yes|no; phronia_wait=yes|no;
+  subagent_background=...`. `doctor` reports the tools and the fallback.
+- Context policy is not duplicated: dispatch calls the project CLI and caches
+  the allowed plan for the child's own `agent/pre-step`, exactly like the
+  native admission path.
+
+**Rejected alternatives.** Parsing free-form display text for an id (not
+stable across runs); treating the native `subagent` result name as a session
+id (unprovable); polling `list_agents` for settlement (forbidden and racy);
+replaying host session logs from the plugin (duplicates persistence and adds
+runtime cost). The public activation API makes all four unnecessary.
+
 ## References
 
 - `packages/dsh-plugin/src/{index,context-bridge,messages,session-env,handshake,subagent,wait,commands,compat}.ts`
