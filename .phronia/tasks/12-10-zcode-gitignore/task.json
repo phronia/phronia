@@ -33,6 +33,15 @@
       "last_error": null,
       "log_ref": ".phronia/.runtime/integration-logs/zcode-gitignore-2026-12-09T17-09-40-380Z.log",
       "updated_at": "2026-12-09T17:09:40.513Z"
+    },
+    "spec_sync": {
+      "status": "synced",
+      "commit": "0c5de4728a24d2bc2e622d3d3d68c8ad28a000de",
+      "synced_at": "2026-12-09T17:11:20.580Z",
+      "refs": [
+        ".phronia/tasks/12-10-zcode-gitignore"
+      ],
+      "mode": "agent"
     }
   }
 }
