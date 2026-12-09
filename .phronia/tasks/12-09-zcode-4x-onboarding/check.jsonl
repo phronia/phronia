@@ -1,0 +1,6 @@
+{"file": ".phronia/spec/cli/unit-test/conventions.md", "reason": "Vitest layout, environment isolation, and naming for the new regression and core tests"}
+{"file": ".phronia/spec/cli/backend/quality-guidelines.md", "reason": "Review expectations and the full validation gate for CLI and core changes"}
+{"file": ".phronia/spec/cli/backend/error-handling.md", "reason": "Failure semantics for shim timeouts, missing output, and non-zero core exits"}
+{"file": ".phronia/spec/cli/backend/script-conventions.md", "reason": "UTF-8 subprocess rule and cross-platform Python compatibility to verify in review"}
+{"file": ".phronia/spec/cli/backend/platform-integration.md", "reason": "ZCode plugin support matrix and hook-path invariants to verify against the implementation"}
+{"file": ".phronia/spec/docs-site/docs/style-guide.md", "reason": "README voice, structure, and bilingual parity check"}

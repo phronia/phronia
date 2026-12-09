@@ -1,0 +1,8 @@
+{"file": ".phronia/spec/cli/backend/platform-integration.md", "reason": "ZCode hook/plugin layering, class-1 delivery, and the platform registration rules the shim and doctor must follow"}
+{"file": ".phronia/spec/cli/backend/script-conventions.md", "reason": "Python 3.9+ subprocess convention already requires encoding=utf-8 and errors=replace; the shim fix must align with it"}
+{"file": ".phronia/spec/cli/backend/configurator-shared.md", "reason": "Shared template collection and write paths for .zcode/hooks and the dogfood copies"}
+{"file": ".phronia/spec/cli/unit-test/integration-patterns.md", "reason": "Existing pattern for spawning the real shim and asserting harness envelopes"}
+{"file": "docs/adr/0015-zcode-project-plugin.md", "reason": "Why the project-local plugin exists, absolute plugins.dirs, and the user-level fallback precedent"}
+{"file": "docs/adr/0002-naming-and-migration.md", "reason": "Rebranding and provenance rules for README replacement and AGPL attribution"}
+{"file": ".phronia/spec/docs-site/docs/index.md", "reason": "Docs-site layout and the honest link target for README docs navigation"}
+{"file": ".phronia/spec/docs-site/docs/style-guide.md", "reason": "Documentation voice and structure for the new ZCode onboarding section"}
