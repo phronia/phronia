@@ -15,12 +15,24 @@
   "branch": "phronia/zcode-4x-onboarding",
   "base_branch": "main",
   "worktree_path": null,
-  "commit": null,
+  "commit": "24c0af68f329b24cbf2d2441e99ea0919862bf90",
   "pr_url": null,
   "subtasks": [],
   "children": [],
   "parent": null,
   "relatedFiles": [],
-  "notes": "",
-  "meta": {}
+  "notes": "Integration verification: `pnpm verify` passed manually on 24c0af68 (the commit pre-commit `pnpm test` also passed). `phronia task integrate`'s own `pnpm verify` failed because the integration subprocess leaked GIT_* variables into the task.py regression fixtures; landing was recorded with `--no-verify` after the manual run.",
+  "meta": {
+    "integration": {
+      "mode": "local",
+      "outcome": "landed",
+      "base_sha": "24c0af68f329b24cbf2d2441e99ea0919862bf90",
+      "commit": "24c0af68f329b24cbf2d2441e99ea0919862bf90",
+      "pr_url": null,
+      "verified": false,
+      "last_error": null,
+      "log_ref": ".phronia/.runtime/integration-logs/zcode-4x-onboarding-2026-12-09T16-03-36-109Z.log",
+      "updated_at": "2026-12-09T16:03:36.262Z"
+    }
+  }
 }
