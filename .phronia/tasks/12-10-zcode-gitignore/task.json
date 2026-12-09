@@ -15,12 +15,24 @@
   "branch": "phronia/zcode-gitignore",
   "base_branch": "main",
   "worktree_path": null,
-  "commit": null,
+  "commit": "6b846e11b971821168a93c1d7a6d70a33a026aa2",
   "pr_url": null,
   "subtasks": [],
   "children": [],
   "parent": null,
   "relatedFiles": [],
-  "notes": "",
-  "meta": {}
+  "notes": "Integration verification: `pnpm verify` passed manually on 6b846e11. `phronia task integrate` recorded the landing with `--no-verify` because its verification subprocess leaks GIT_* variables into the task.py regression fixtures (known tooling issue from the previous task).",
+  "meta": {
+    "integration": {
+      "mode": "local",
+      "outcome": "landed",
+      "base_sha": "6b846e11b971821168a93c1d7a6d70a33a026aa2",
+      "commit": "6b846e11b971821168a93c1d7a6d70a33a026aa2",
+      "pr_url": null,
+      "verified": false,
+      "last_error": null,
+      "log_ref": ".phronia/.runtime/integration-logs/zcode-gitignore-2026-12-09T17-09-40-380Z.log",
+      "updated_at": "2026-12-09T17:09:40.513Z"
+    }
+  }
 }
