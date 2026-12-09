@@ -264,3 +264,27 @@ Fix shared Python hook UTF-8 I/O for non-UTF-8 Windows locales; add ZCode plugin
 ### Status
 
 [OK] **Completed**
+
+
+## Session 10: Generate .zcode/.gitignore for machine-local files
+<!-- phronia-session: v=2 fp=a10b4d2161348baa -->
+
+**Date**: 2026-12-10
+**Task**: Generate .zcode/.gitignore for machine-local files
+**Package**: cli
+**Branch**: `main`
+
+### Summary
+
+Make phronia init/update/doctor write .zcode/.gitignore so config.json, hooks/, and plugins/ are never staged by a normal git add; add a real git-init staging regression test; release 2612.10.2.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `6b846e11` | fix(zcode): generate .zcode/.gitignore for machine-local files |
+| `641c1a3b` | chore(release): 2612.10.2 |
+
+### Status
+
+[OK] **Completed**
