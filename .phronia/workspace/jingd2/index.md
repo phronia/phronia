@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 8
-- **Last Active**: 2026-12-03
+- **Total Sessions**: 9
+- **Last Active**: 2026-12-10
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~242 | Active |
+| `journal-1.md` | ~266 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 9 | 2026-12-10 | ZCode 4.x onboarding and hook UTF-8 hardening | `24c0af68`, `8256d1c6` | `main` |
 | 8 | 2026-12-03 | dsh plugin lifecycle, host facts, and project gating | `21e9e5d3` | `main` |
 | 7 | 2026-12-03 | dsh terminal dispatch with settlement ledger | `94d5b589`, `dfaa2441` | `main` |
 | 6 | 2026-11-11 | Workspace provisioning: unified base resolver and git-derived registry | `cffe1a86`, `527ac898` | `main` |

@@ -240,3 +240,27 @@ Add profile auto-discovery and read-only update checks to phronia dsh; record re
 ### Status
 
 [OK] **Completed**
+
+
+## Session 9: ZCode 4.x onboarding and hook UTF-8 hardening
+<!-- phronia-session: v=2 fp=3f64d051942eae05 -->
+
+**Date**: 2026-12-10
+**Task**: ZCode 4.x onboarding and hook UTF-8 hardening
+**Package**: cli
+**Branch**: `main`
+
+### Summary
+
+Fix shared Python hook UTF-8 I/O for non-UTF-8 Windows locales; add ZCode plugin support classification and doctor trust guidance; replace upstream README with Phronia onboarding; release 2612.10.1.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `24c0af68` | fix(zcode): harden hook UTF-8 I/O and document 4.x trust |
+| `8256d1c6` | chore(release): 2612.10.1 |
+
+### Status
+
+[OK] **Completed**
