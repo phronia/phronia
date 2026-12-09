@@ -1,0 +1,6 @@
+{"file": ".phronia/spec/cli/backend/configurator-shared.md", "reason": "Template collection, write-map, and conflict handling for Phronia-owned project files"}
+{"file": ".phronia/spec/cli/backend/platform-integration.md", "reason": "ZCode surface ownership and the machine-local vs shared .zcode files policy"}
+{"file": ".phronia/spec/cli/backend/filesystem-safety.md", "reason": "Atomic writes and project-root boundaries for a new generated ignore file"}
+{"file": ".phronia/spec/cli/unit-test/conventions.md", "reason": "Vitest fixture and temp-repo patterns for the git staging regression test"}
+{"file": ".phronia/spec/cli/unit-test/integration-patterns.md", "reason": "Spawning git and CLI commands from tests with deterministic environments"}
+{"file": "docs/adr/0015-zcode-project-plugin.md", "reason": "Why config.json, hooks, and plugins are per-checkout; the dogfood ignore file is the policy to productize"}

@@ -1,8 +1,10 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ensureZcodePlugin } from "../../src/configurators/zcode-plugin.js";
+import { ZCODE_GITIGNORE } from "../../src/templates/zcode/gitignore.js";
 
 describe("ensureZcodePlugin", () => {
   let root: string;
@@ -39,6 +41,9 @@ describe("ensureZcodePlugin", () => {
     expect(
       fs.existsSync(path.join(root, ".zcode", "hooks", "phronia-hook.py")),
     ).toBe(true);
+    expect(
+      fs.readFileSync(path.join(root, ".zcode", ".gitignore"), "utf8"),
+    ).toBe(ZCODE_GITIGNORE);
 
     const config = readConfig(root);
     expect(config.plugins?.dirs).toEqual([result.pluginDir]);
@@ -50,6 +55,42 @@ describe("ensureZcodePlugin", () => {
     ensureZcodePlugin(root);
     const second = ensureZcodePlugin(root);
     expect(second.changed).toBe(false);
+  });
+
+  it("preserves a user-modified .zcode/.gitignore", () => {
+    const gitignorePath = path.join(root, ".zcode", ".gitignore");
+    fs.mkdirSync(path.dirname(gitignorePath), { recursive: true });
+    fs.writeFileSync(gitignorePath, "custom-ignore\n");
+
+    const result = ensureZcodePlugin(root);
+
+    expect(fs.readFileSync(gitignorePath, "utf8")).toBe("custom-ignore\n");
+    expect(result.warnings.join("\n")).toContain(
+      ".zcode/.gitignore differs from the Phronia template",
+    );
+  });
+
+  it("keeps machine-local ZCode files out of a normal git add", () => {
+    const git = (args: string[]) =>
+      spawnSync("git", args, { cwd: root, encoding: "utf8" });
+    expect(git(["init", "-q"]).status).toBe(0);
+    expect(git(["config", "user.email", "test@example.com"]).status).toBe(0);
+    expect(git(["config", "user.name", "Test"]).status).toBe(0);
+
+    ensureZcodePlugin(root);
+
+    const add = git(["add", "-A"]);
+    expect(add.status, add.stderr).toBe(0);
+    const staged = git(["diff", "--cached", "--name-only"]).stdout
+      .split(/\r?\n/)
+      .filter(Boolean);
+
+    expect(staged).toContain(".zcode/.gitignore");
+    expect(staged).not.toContain(".zcode/config.json");
+    expect(staged.some((file) => file.startsWith(".zcode/hooks/"))).toBe(false);
+    expect(staged.some((file) => file.startsWith(".zcode/plugins/"))).toBe(
+      false,
+    );
   });
 
   it("preserves other plugins, dirs, and user hooks", () => {

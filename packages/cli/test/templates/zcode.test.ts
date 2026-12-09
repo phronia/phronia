@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { collectZcodeTemplates } from "../../src/configurators/zcode.js";
 import { getAllAgents } from "../../src/templates/zcode/index.js";
+import {
+  ZCODE_GITIGNORE,
+  ZCODE_GITIGNORE_PATH,
+} from "../../src/templates/zcode/gitignore.js";
 import {
   ZCODE_PLUGIN_DIR,
   ZCODE_PLUGIN_ID,
@@ -89,6 +94,16 @@ describe("zcode project-local plugin", () => {
       expect(hook.command).toBe("node");
       expect(hook.args[0]).toBe("${ZCODE_PLUGIN_ROOT}/hooks/bridge.mjs");
       expect(hook.args).not.toContain("ZCODE_PROJECT_DIR");
+    }
+  });
+});
+
+describe("zcode machine-local ignore template", () => {
+  it("ships .zcode/.gitignore with config, hooks, and plugins", () => {
+    const files = collectZcodeTemplates();
+    expect(files.get(ZCODE_GITIGNORE_PATH)).toBe(ZCODE_GITIGNORE);
+    for (const entry of ["config.json", "hooks/", "plugins/"]) {
+      expect(ZCODE_GITIGNORE).toContain(entry);
     }
   });
 });

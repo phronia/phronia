@@ -1,0 +1,5 @@
+{"file": ".phronia/spec/cli/unit-test/conventions.md", "reason": "Test layout, fixture isolation, and assertions for the real git staging test"}
+{"file": ".phronia/spec/cli/backend/quality-guidelines.md", "reason": "Review and full-verification expectations before release"}
+{"file": ".phronia/spec/cli/backend/filesystem-safety.md", "reason": "Verify no overwrite of a user-modified .zcode/.gitignore and no path escape"}
+{"file": ".phronia/spec/cli/backend/configurator-shared.md", "reason": "Verify the template is written through the normal collection path, not a hidden side channel"}
+{"file": ".phronia/spec/cli/backend/platform-integration.md", "reason": "Verify the ZCode machine-local/shared split matches the recorded policy"}

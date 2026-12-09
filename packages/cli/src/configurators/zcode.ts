@@ -14,6 +14,10 @@
 
 import { AI_TOOLS } from "../types/ai-tools.js";
 import { getAllAgents } from "../templates/zcode/index.js";
+import {
+  ZCODE_GITIGNORE,
+  ZCODE_GITIGNORE_PATH,
+} from "../templates/zcode/gitignore.js";
 import { getSharedHookScriptsForPlatform } from "../templates/shared-hooks/index.js";
 import { zcodePluginFiles } from "../templates/zcode/plugin.js";
 import { ensureZcodePlugin } from "./zcode-plugin.js";
@@ -35,6 +39,10 @@ export function collectZcodeTemplates(): Map<string, string> {
   const config = AI_TOOLS.zcode;
   const ctx = config.templateContext;
   const files = new Map<string, string>();
+
+  // 0. Keep machine-local ZCode surfaces out of git. This is a normal
+  //    Phronia-owned template, so init writes it and update diffs it.
+  files.set(ZCODE_GITIGNORE_PATH, ZCODE_GITIGNORE);
 
   // 1. ZCode-private workflow and bundled skills → .zcode/skills/.
   for (const [filePath, content] of collectSkillTemplates(

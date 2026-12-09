@@ -14,6 +14,10 @@ import {
   ZCODE_PLUGIN_ID,
   zcodePluginFiles,
 } from "../templates/zcode/plugin.js";
+import {
+  ZCODE_GITIGNORE,
+  ZCODE_GITIGNORE_PATH,
+} from "../templates/zcode/gitignore.js";
 import { getSharedHookScriptsForPlatform } from "../templates/shared-hooks/index.js";
 import { writeFileAtomic } from "../utils/atomic-write.js";
 import { replacePythonCommandLiterals } from "./shared.js";
@@ -60,6 +64,24 @@ export function ensureZcodePlugin(
       fs.mkdirSync(path.dirname(fullPath), { recursive: true });
       writeFileAtomic(fullPath, rendered);
       changed = true;
+    }
+
+    // init/doctor own the repository hygiene file. `update` sets
+    // writeFiles=false because its template diff already covers it; this
+    // branch is the repair path for a checkout that predates the template.
+    const gitignorePath = path.join(
+      root,
+      ...ZCODE_GITIGNORE_PATH.split("/"),
+    );
+    const existingGitignore = readIfExists(gitignorePath);
+    if (existingGitignore === null) {
+      fs.mkdirSync(path.dirname(gitignorePath), { recursive: true });
+      writeFileAtomic(gitignorePath, ZCODE_GITIGNORE);
+      changed = true;
+    } else if (existingGitignore !== ZCODE_GITIGNORE) {
+      warnings.push(
+        `${ZCODE_GITIGNORE_PATH} differs from the Phronia template; keeping the existing file.`,
+      );
     }
   }
 
