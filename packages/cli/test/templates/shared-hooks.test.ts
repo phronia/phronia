@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   SHARED_HOOKS_BY_PLATFORM,
@@ -256,6 +259,46 @@ describe("shared-hooks capability table", () => {
 
       expect(content).not.toContain("BaseException");
       expect(content).not.toMatch(EMPTY_EXCEPT_PASS_RE);
+    }
+  });
+});
+
+const REPO_ROOT = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../../..",
+);
+
+describe("shared hook encoding boundary", () => {
+  it("forces UTF-8 stdio and decodes core output as UTF-8", () => {
+    const hook = getSharedHookScripts().find(
+      (h) => h.name === "phronia-hook.py",
+    );
+    expect(hook, "phronia-hook.py is missing from shared-hooks/").toBeDefined();
+    const content = hook?.content ?? "";
+
+    expect(content).toContain('reconfigure(encoding="utf-8"');
+    expect(content).toContain('encoding="utf-8"');
+    expect(content).toContain('"PYTHONUTF8": "1"');
+    expect(content).toContain('"PYTHONIOENCODING": "utf-8"');
+  });
+
+  it("keeps the tracked dogfood copies identical to the template", () => {
+    const template = fs.readFileSync(
+      path.join(
+        REPO_ROOT,
+        "packages/cli/src/templates/shared-hooks/phronia-hook.py",
+      ),
+      "utf8",
+    );
+    for (const relative of [
+      ".claude/hooks/phronia-hook.py",
+      ".codex/hooks/phronia-hook.py",
+      ".cursor/hooks/phronia-hook.py",
+    ]) {
+      expect(
+        fs.readFileSync(path.join(REPO_ROOT, relative), "utf8"),
+        `${relative} drifted from the shared template`,
+      ).toBe(template);
     }
   });
 });

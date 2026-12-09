@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  classifyZcodePluginSupport,
   classifyZcodeVersion,
   selectZcodePath,
   zcodePathLabel,
+  zcodePluginGuidance,
 } from "../../src/platform/zcode.js";
 
 const handshake = {
@@ -89,5 +91,73 @@ describe("zcode path selection", () => {
     expect(
       selectZcodePath({ version: "3.9.0", pin: "plugin" }).selected.kind,
     ).toBe("plugin");
+  });
+});
+
+describe("zcode plugin support classification", () => {
+  it("maps the project plugin generations", () => {
+    expect(classifyZcodePluginSupport("3.16.3")).toBe("project-plugin-auto");
+    expect(classifyZcodePluginSupport("3.17.0")).toBe("unknown");
+    expect(classifyZcodePluginSupport("3.17.1")).toBe("project-plugin-dropped");
+    expect(classifyZcodePluginSupport("3.17.2")).toBe("project-plugin-dropped");
+    expect(classifyZcodePluginSupport("3.18.2")).toBe("project-plugin-dropped");
+    expect(classifyZcodePluginSupport("3.19.0")).toBe(
+      "project-plugin-trust-required",
+    );
+    expect(classifyZcodePluginSupport("4.2.0")).toBe(
+      "project-plugin-trust-required",
+    );
+    expect(classifyZcodePluginSupport("4.2.0.11320")).toBe(
+      "project-plugin-trust-required",
+    );
+    expect(classifyZcodePluginSupport(null)).toBe("unknown");
+    expect(classifyZcodePluginSupport("garbage")).toBe("unknown");
+  });
+});
+
+describe("zcode plugin path guidance", () => {
+  it("uses the plugin automatically through 3.16.x", () => {
+    const state = selectZcodePath({ version: "3.16.3", pluginInstalled: true });
+    expect(state.selected.kind).toBe("plugin");
+    expect(state.pluginSupport).toBe("project-plugin-auto");
+    expect(state.pluginTrustRequired).toBe(false);
+    expect(zcodePluginGuidance(state)).toEqual([]);
+  });
+
+  it("does not claim the plugin on a build that drops project dirs", () => {
+    const state = selectZcodePath({ version: "3.18.2", pluginInstalled: true });
+    expect(state.selected.kind).not.toBe("plugin");
+    expect(state.pluginSupport).toBe("project-plugin-dropped");
+    expect(state.reason).toContain("project plugin ignored");
+    expect(zcodePluginGuidance(state)[0]).toContain(
+      "ignores project plugins.dirs",
+    );
+  });
+
+  it("marks a ZCode 4.x plugin as trust-required until a handshake arrives", () => {
+    const pending = selectZcodePath({ version: "4.2.0", pluginInstalled: true });
+    expect(pending.selected.kind).toBe("plugin");
+    expect(pending.pluginTrustRequired).toBe(true);
+    expect(zcodePluginGuidance(pending)[0]).toContain(
+      "Workspace plugin trust required",
+    );
+
+    const confirmed = selectZcodePath({
+      version: "4.2.0",
+      pluginInstalled: true,
+      handshake,
+    });
+    expect(confirmed.trust).toBe("confirmed");
+    expect(confirmed.pluginTrustRequired).toBe(false);
+    expect(zcodePluginGuidance(confirmed)).toEqual([]);
+  });
+
+  it("suggests the trust view when the build version is unknown", () => {
+    const state = selectZcodePath({ version: null, pluginInstalled: true });
+    expect(state.pluginSupport).toBe("unknown");
+    expect(zcodePluginGuidance(state)[0]).toContain(
+      "If the plugin is not active",
+    );
+    expect(zcodePluginGuidance({ ...state, trust: "confirmed" })).toEqual([]);
   });
 });

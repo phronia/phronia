@@ -45,6 +45,15 @@ PROJECT_ENV_VARS = (
 )
 
 
+def _force_utf8_stdio() -> None:
+    """Force UTF-8 stdio so cp936 hosts cannot crash the hook envelope."""
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
 def _arg(argv: list[str], name: str, default: str | None = None) -> str | None:
     try:
         index = argv.index(name)
@@ -108,8 +117,11 @@ def _call_core(request: dict[str, Any], render: bool) -> subprocess.CompletedPro
         command,
         input=json.dumps(request["input"]),
         text=True,
+        encoding="utf-8",
+        errors="replace",
         capture_output=True,
         timeout=30,
+        env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"},
     )
 
 
@@ -215,6 +227,7 @@ def _render_mutation(platform: str, payload: dict[str, Any], response: dict[str,
 
 
 def main() -> int:
+    _force_utf8_stdio()
     if os.environ.get("PHRONIA_HOOKS") == "0" or os.environ.get("PHRONIA_DISABLE_HOOKS") == "1":
         return 0
     raw = sys.stdin.read()
@@ -235,12 +248,23 @@ def main() -> int:
         "input": payload,
     }
 
-    plan = _call_core(request, render=False)
+    try:
+        plan = _call_core(request, render=False)
+    except subprocess.TimeoutExpired:
+        sys.stderr.write("phronia-hook: core timed out\n")
+        return 1
+    except OSError as error:
+        sys.stderr.write(f"phronia-hook: core failed to start: {error}\n")
+        return 1
     if plan.returncode != 0:
         sys.stderr.write(plan.stderr or "phronia-hook: core failed\n")
         return plan.returncode
+    plan_stdout = plan.stdout or ""
+    if not plan_stdout.strip():
+        sys.stderr.write("phronia-hook: core returned no output\n")
+        return 1
     try:
-        response = json.loads(plan.stdout)
+        response = json.loads(plan_stdout)
     except json.JSONDecodeError:
         sys.stderr.write("phronia-hook: core returned invalid JSON\n")
         return 1
@@ -252,11 +276,22 @@ def main() -> int:
             print(output)
         return 0
 
-    rendered = _call_core(request, render=True)
+    try:
+        rendered = _call_core(request, render=True)
+    except subprocess.TimeoutExpired:
+        sys.stderr.write("phronia-hook: render timed out\n")
+        return 1
+    except OSError as error:
+        sys.stderr.write(f"phronia-hook: render failed to start: {error}\n")
+        return 1
     if rendered.returncode != 0:
         sys.stderr.write(rendered.stderr or "phronia-hook: render failed\n")
         return rendered.returncode
-    sys.stdout.write(rendered.stdout)
+    rendered_stdout = rendered.stdout or ""
+    if not rendered_stdout.strip():
+        sys.stderr.write("phronia-hook: render returned no output\n")
+        return 1
+    sys.stdout.write(rendered_stdout)
     return 0
 
 

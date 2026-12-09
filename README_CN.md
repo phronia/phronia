@@ -13,23 +13,18 @@
 
 <p align="center">
 <a href="./README.md">English</a> •
-<a href="https://docs.trytrellis.app/zh">文档</a> •
-<a href="https://docs.trytrellis.app/zh/start/install-and-first-task">快速开始</a> •
-<a href="https://docs.trytrellis.app/zh/advanced/multi-platform">支持平台</a> •
-<a href="https://docs.trytrellis.app/zh/start/real-world-scenarios">使用场景</a>
+<a href="https://github.com/phronia/docs">文档</a> •
+<a href="#快速开始">快速开始</a> •
+<a href="./docs/platform-matrix.md">支持平台</a> •
+<a href="#zcode-4x">ZCode 4.x</a>
 </p>
 
 <p align="center">
 <a href="https://www.npmjs.com/package/@phronia/cli"><img src="https://img.shields.io/npm/v/@phronia/cli.svg?style=flat-square&color=2563eb" alt="npm version" /></a>
 <a href="https://www.npmjs.com/package/@phronia/cli"><img src="https://img.shields.io/npm/dw/@phronia/cli?style=flat-square&color=cb3837&label=downloads" alt="npm downloads" /></a>
-<a href="https://github.com/mindfold-ai/Trellis/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-16a34a.svg?style=flat-square" alt="license" /></a>
-<a href="https://github.com/mindfold-ai/Trellis/stargazers"><img src="https://img.shields.io/github/stars/mindfold-ai/Trellis?style=flat-square&color=eab308" alt="stars" /></a>
-<a href="https://docs.trytrellis.app/zh"><img src="https://img.shields.io/badge/docs-trytrellis.app-0f766e?style=flat-square" alt="docs" /></a>
-<a href="https://discord.com/invite/tWcCZ3aRHc"><img src="https://img.shields.io/badge/Discord-Join-5865F2?style=flat-square&logo=discord&logoColor=white" alt="Discord" /></a>
-<a href="https://github.com/mindfold-ai/Trellis/issues"><img src="https://img.shields.io/github/issues/mindfold-ai/Trellis?style=flat-square&color=e67e22" alt="open issues" /></a>
-<a href="https://github.com/mindfold-ai/Trellis/pulls"><img src="https://img.shields.io/github/issues-pr/mindfold-ai/Trellis?style=flat-square&color=9b59b6" alt="open PRs" /></a>
-<a href="https://deepwiki.com/mindfold-ai/Trellis"><img src="https://img.shields.io/badge/Ask-DeepWiki-blue?style=flat-square" alt="Ask DeepWiki" /></a>
-<a href="https://chatgpt.com/?q=Explain+the+project+mindfold-ai/Trellis+on+GitHub"><img src="https://img.shields.io/badge/Ask-ChatGPT-74aa9c?style=flat-square&logo=openai&logoColor=white" alt="Ask ChatGPT" /></a>
+<a href="https://github.com/phronia/phronia/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-16a34a.svg?style=flat-square" alt="license" /></a>
+<a href="https://github.com/phronia/phronia/stargazers"><img src="https://img.shields.io/github/stars/phronia/phronia?style=flat-square&color=eab308" alt="stars" /></a>
+<a href="https://github.com/phronia/phronia/issues"><img src="https://img.shields.io/github/issues/phronia/phronia?style=flat-square&color=e67e22" alt="open issues" /></a>
 </p>
 
 <p align="center">
@@ -51,6 +46,8 @@
 - **Node.js** >= 18
 - **Python** >= 3.9
 
+Phronia 的 hook shim 会自行固定 UTF-8 I/O，不需要修改系统 locale，也不需要为 hook 设置 `PYTHONUTF8`。
+
 ## 快速开始
 
 ```bash
@@ -64,7 +61,43 @@ phronia init -u your-name
 phronia init --cursor --opencode --codex -u your-name
 ```
 
-查看 [快速开始](https://docs.trytrellis.app/zh/start/install-and-first-task) 与 [支持平台](https://docs.trytrellis.app/zh/advanced/multi-platform) 指南以了解详细配置步骤。
+已有 `.trellis/` 项目？无需卸载上游 CLI，直接迁移：
+
+```bash
+phronia adopt --dry-run
+phronia adopt
+```
+
+## ZCode 4.x
+
+ZCode 3.17.1–3.18.x 会静默忽略项目级插件目录；3.19.0 恢复了该能力，但要求用户先为当前工作区信任插件。ZCode 3.16.3 及更早版本会自动加载。
+
+这些生成文件是**每台 checkout 独立、且被 gitignore 的**。全新 clone 没有 `.zcode/config.json`、`.zcode/hooks/`、`.zcode/plugins/`，所以在该机器上运行 Phronia 之前，ZCode 没有插件可列。
+
+1. 初始化或修复当前 checkout：
+
+   ```bash
+   # 新项目
+   phronia init -u your-name
+
+   # 已有项目或全新 clone
+   phronia update
+
+   # 只修复 ZCode 相关生成物
+   phronia doctor --platform zcode
+   ```
+
+2. 在 ZCode 中打开 **设置 → 插件 → 项目/工作区视图**，信任 **phronia**。信任记录存放在仓库之外，只对新会话生效，不会影响当前已打开的会话。
+
+3. 新开一个会话。首次 prompt 后，Phronia 会写入
+   `.phronia/.runtime/harness/zcode.json`；此时 `phronia doctor --platform zcode`
+   应显示插件路径已确认。
+
+4. 如果使用 ZCode 3.17.1–3.18.x，项目级插件会被宿主忽略。请升级到
+   3.19.0 或更新版本，或固定使用 3.16.3。
+
+不要提交 `.zcode/config.json`、`.zcode/hooks/`、`.zcode/plugins/`；它们包含
+机器本地路径，需要按 checkout 重新生成。
 
 ## 如何使用
 
@@ -84,15 +117,32 @@ Phronia 内部运行一个 4 阶段循环，skill 与子代理均由系统自动
 3. **Verify（验证）** —— `phronia-check` 子代理基于 diff 对照 Spec 逐项核查，并运行 lint、type-check 与测试，在能力范围内自动修复。
 4. **Finish（收尾）** —— 执行最终检查后，`phronia-update-spec` 将本轮新增的认知沉淀回 `.phronia/spec/`，为下一次会话积累上下文。
 
-## 资源
+## 并行任务与 Coordinator 模式
 
-| 需求 | 链接 |
-| --- | --- |
-| 在仓库中安装 Phronia | [快速开始](https://docs.trytrellis.app/zh/start/install-and-first-task) |
-| 了解各平台之间的差异 | [支持平台](https://docs.trytrellis.app/zh/advanced/multi-platform) |
-| 查看实际使用场景 | [真实场景](https://docs.trytrellis.app/zh/start/real-world-scenarios) |
-| 从 Spec 模板起步 | [Spec 模板](https://docs.trytrellis.app/zh/templates/specs-index) |
-| 跟进版本更新 | [更新日志](https://docs.trytrellis.app/zh/changelog) |
+Phronia 可以并行推进多个独立任务，再串行落地。该模式是可选的，复用的是同一套
+task、PRD、worktree 与归档流程。
+
+```bash
+# 在 task.json 中声明任务边界：meta.parallel.touches / depends_on
+phronia task parallel plan --explain     # 哪些任务可以同波次，以及原因
+phronia task workspace ensure <ref>      # reuse-current | attach | create | refuse
+phronia task commit <ref>                # 在任务 worktree 内提交
+phronia task integrate <ref>             # 本地 rebase/verify/ff，或 push + PR/MR
+phronia task integrate --drain           # 按 FIFO 落地一批任务
+```
+
+注意事项：
+
+- **一个任务一个分支，最多一个 worktree。** 会话附着在任务的工作区上，不会创建第二个。Phronia 无法移动正在运行的会话，因此 `workspace ensure` 返回 `create` 时，需要在打印出的目录中新开会话。
+- **未声明边界 = 串行。** 没有 `touches` / `relatedFiles` 的任务不会被猜测进批次，而是单独调度。
+- **Integrate 不等于 archive。** Integrate 记录 `meta.integration.outcome`（`landed` / `pushed` 等）；`finish-work` 之后才归档。归档会拒绝脏 worktree 或未落地的干净 worktree，并自动清理已落地的工作区。
+- **锁是仓库本地锁。** 集成锁与 workspace claim 由同一仓库的 worktree 共享（同一个 object database），不是跨机器锁。团队项目应使用 remote 模式与 forge 的 merge queue；Phronia 不会远程合并。
+- **Coordinator 模式有门槛。** `phronia task parallel dispatch --batch <id>` 只输出 manifest，由宿主派发子代理。它要求并行子代理与每任务独立工作区——目前只有 Claude Code 是已验证候选。Codex 与 ZCode 退化为多会话（每个任务一个窗口/worktree）或串行；未验证平台不支持。用 `phronia task parallel status --json` 查看门槛。
+
+## 支持平台
+
+Phronia 会为每个平台安装对应的 skill、command、agent 与 hook。22 个已配置平台的
+能力矩阵见 [`docs/platform-matrix.md`](./docs/platform-matrix.md)。
 
 ## 常见问题
 
@@ -125,9 +175,11 @@ Phronia 内部运行一个 4 阶段循环，skill 与子代理均由系统自动
 </details>
 
 <details>
-<summary><strong>团队协作时是否会频繁产生冲突？</strong></summary>
+<summary><strong>为什么 clone 仓库后 ZCode hook 不运行？</strong></summary>
 
-不会。个人工作区的 journal 按开发者独立维护，共享的 Spec 与任务则进入仓库，可以像其他项目产物一样进行评审与改进。
+`.zcode` 是每台 checkout 生成的，并且被 gitignore。运行 `phronia update` 或
+`phronia doctor --platform zcode`，在 ZCode 设置里信任插件，然后新开会话。
+详见 [ZCode 4.x](#zcode-4x)。
 
 </details>
 
@@ -148,27 +200,10 @@ Phronia 管理的全部项目级表面。请新开一个 agent 会话进行对�
 
 </details>
 
-## Star 历史
+## 许可证与来源
 
-[![Star History Chart](https://star-history.dera.page/svg?repos=mindfold-ai/Trellis&type=Date)](https://star-history.dera.page/#mindfold-ai/Trellis&Date)
+Phronia 基于 [AGPL-3.0 许可证](./LICENSE) 发布。
 
-## 社区与资源
-
-- [官方文档](https://docs.trytrellis.app/zh)
-- [GitHub Issues](https://github.com/mindfold-ai/Trellis/issues)
-- [Discord](https://discord.com/invite/tWcCZ3aRHc)
-- [技术博客](https://docs.trytrellis.app/zh/blog)
-
-### 联系我们
-
-<p align="center">
-<img src="assets/wx_link11.jpg" alt="微信群" width="260" />
-&nbsp;&nbsp;&nbsp;&nbsp;
-<img src="assets/feishu-group-qr.jpg" alt="飞书话题群" width="260" />
-</p>
-
-<p align="center">
-<a href="https://github.com/mindfold-ai/Trellis">官方仓库</a> •
-<a href="https://github.com/mindfold-ai/Trellis/blob/main/LICENSE">AGPL-3.0 License</a> •
-由 <a href="https://github.com/mindfold-ai">Mindfold</a> 构建
-</p>
+Phronia 是 [Mindfold Trellis](https://github.com/mindfold-ai/Trellis) 的 fork。
+上游归属保留在 [NOTICE.md](./NOTICE.md)；修改记录见
+[docs/legal/modification-log.md](./docs/legal/modification-log.md)。

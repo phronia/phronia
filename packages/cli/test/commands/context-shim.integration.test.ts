@@ -111,6 +111,39 @@ describe("phronia-hook shim", () => {
     );
     expect(payload.hookSpecificOutput.updatedInput.prompt).toContain("do it");
   });
+
+  it("survives a non-UTF-8 locale and still emits UTF-8 context", () => {
+    const result = spawnSync(
+      "python3",
+      [
+        path.join(root, ".claude/hooks/phronia-hook.py"),
+        "--event",
+        "session-start",
+        "--platform",
+        "claude",
+      ],
+      {
+        cwd: root,
+        input: JSON.stringify({ cwd: root, session_id: "abc" }),
+        env: {
+          PATH: process.env.PATH,
+          HOME: process.env.HOME,
+          CLAUDE_PROJECT_DIR: root,
+          PHRONIA_CLI_PATH: CLI_ENTRY,
+          // Simulate a Chinese Windows host: the process locale is not UTF-8
+          // and the shim must not rely on the host to fix it.
+          PYTHONIOENCODING: "ascii",
+          PYTHONUTF8: "0",
+          LC_ALL: "C",
+          LANG: "C",
+        },
+        encoding: "utf8",
+      },
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("Phronia compact SessionStart context");
+    expect(result.stdout).toContain("✓");
+  });
 });
 
 const PARENT = ".phronia/tasks/10-28-parent";

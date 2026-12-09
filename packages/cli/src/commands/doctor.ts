@@ -29,6 +29,7 @@ import {
   readHostEvidence,
   resolveCapabilities,
   selectZcodePath,
+  zcodePluginGuidance,
   type ZcodePathState,
   selectAdapter,
   type AdapterSelection,
@@ -116,6 +117,9 @@ export interface DoctorPlatformReport {
     buildClass: string;
     trust: ZcodePathState["trust"];
     reason: string;
+    pluginSupport: ZcodePathState["pluginSupport"];
+    pluginInstalled: boolean;
+    pluginTrustRequired: boolean;
   };
   features: DoctorFeature[];
   /** Dispatch admission: can this harness block a sub-agent dispatch? */
@@ -735,6 +739,9 @@ export function runDoctorCommand(options: DoctorOptions): number {
       lines.push(
         `  zcode path ${platform.zcode.path} (${platform.zcode.buildClass}, trust ${platform.zcode.trust}): ${platform.zcode.reason}`,
       );
+      for (const guidance of zcodePluginGuidance(platform.zcode)) {
+        lines.push(`  ${guidance}`);
+      }
     }
     const admission = platform.dispatchAdmission;
     lines.push(
@@ -1018,6 +1025,9 @@ function zcodeReport(
     buildClass: state.build.class,
     trust: state.trust,
     reason: state.reason,
+    pluginSupport: state.pluginSupport,
+    pluginInstalled: state.pluginInstalled,
+    pluginTrustRequired: state.pluginTrustRequired,
   };
 }
 
@@ -1050,6 +1060,7 @@ export function runZcodeDetectCommand(options: {
       `Build class: ${zcode.buildClass}`,
       `Trust: ${zcode.trust}`,
       `Reason: ${zcode.reason}`,
+      ...zcodePluginGuidance(zcode),
     ].join("\n") + "\n",
   );
   return 0;

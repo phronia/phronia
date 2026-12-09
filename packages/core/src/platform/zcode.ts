@@ -31,7 +31,18 @@ export interface ZcodePathState {
   build: ZcodeBuild;
   trust: "assumed" | "confirmed" | "unknown";
   reason: string;
+  /** Whether this build loads project plugin dirs, drops them, or gates them. */
+  pluginSupport: ZcodePluginSupport;
+  pluginInstalled: boolean;
+  /** True when the plugin is installed but the workspace has not trusted it. */
+  pluginTrustRequired: boolean;
 }
+
+export type ZcodePluginSupport =
+  | "project-plugin-auto"
+  | "project-plugin-dropped"
+  | "project-plugin-trust-required"
+  | "unknown";
 
 export const KNOWN_ZCODE_BUILDS = [
   {
@@ -46,9 +57,44 @@ export const KNOWN_ZCODE_BUILDS = [
   },
 ] as const;
 
+/**
+ * Project plugin support is a separate axis from project hook support.
+ *
+ * ZCode 3.17.1–3.18.x silently dropped project `plugins.dirs`; 3.19.0 restored
+ * them behind per-workspace trust. 3.17.0 is left unknown because the observed
+ * regression starts at 3.17.1 and there is no evidence for the .0 build.
+ */
+export const KNOWN_ZCODE_PLUGIN_BUILDS = [
+  {
+    range: "<3.17.0",
+    class: "project-plugin-auto",
+    note: "project plugins.dirs load automatically",
+  },
+  {
+    range: ">=3.17.1 <3.19.0",
+    class: "project-plugin-dropped",
+    note: "project plugins.dirs are silently dropped",
+  },
+  {
+    range: ">=3.19.0",
+    class: "project-plugin-trust-required",
+    note: "project plugins load only after per-workspace trust",
+  },
+] as const;
+
 export function classifyZcodeVersion(version: string | null): ZcodeBuildClass {
   if (!version || !parseSemver(version)) return "unknown";
   for (const build of KNOWN_ZCODE_BUILDS) {
+    if (satisfiesRange(version, build.range)) return build.class;
+  }
+  return "unknown";
+}
+
+export function classifyZcodePluginSupport(
+  version: string | null,
+): ZcodePluginSupport {
+  if (!version || !parseSemver(version)) return "unknown";
+  for (const build of KNOWN_ZCODE_PLUGIN_BUILDS) {
     if (satisfiesRange(version, build.range)) return build.class;
   }
   return "unknown";
@@ -73,113 +119,147 @@ export function selectZcodePath(input: {
       input.version ? satisfiesRange(input.version, entry.range) : false,
     )?.note,
   };
+  const pluginSupport = classifyZcodePluginSupport(input.version);
+  const pluginInstalled = Boolean(input.pluginInstalled);
+  const handshakeFresh = Boolean(input.handshake?.at);
+  const base = {
+    build,
+    pluginSupport,
+    pluginInstalled,
+    pluginTrustRequired: false,
+  };
 
   if (input.pin === "prelude") {
     return {
+      ...base,
       selected: { kind: "prelude", reason: "pinned: prelude" },
-      build,
       trust: "unknown",
       reason: "pinned: prelude",
     };
   }
   if (input.pin === "bridge") {
     return {
+      ...base,
       selected: { kind: "bridge", bridgePath: input.bridgePath ?? "" },
-      build,
       trust: "unknown",
       reason: "pinned: bridge",
     };
   }
   if (input.pin === "project-hooks") {
     return {
+      ...base,
       selected: {
         kind: "project-hooks",
         configPath: input.configPath ?? ".zcode/config.json",
       },
-      build,
       trust: "assumed",
       reason: "pinned: project-hooks",
     };
   }
   if (input.pin === "plugin") {
     return {
+      ...base,
       selected: {
         kind: "plugin",
         pluginDir: input.pluginDir ?? ".zcode/plugins/phronia",
       },
-      build,
-      trust: input.handshake?.at ? "confirmed" : "assumed",
+      trust: handshakeFresh ? "confirmed" : "assumed",
       reason: "pinned: plugin",
+      pluginTrustRequired:
+        pluginSupport === "project-plugin-trust-required" && !handshakeFresh,
     };
   }
 
-  const handshakeFresh = Boolean(input.handshake?.at);
-  if (input.pluginInstalled) {
+  const pluginDropped =
+    pluginInstalled && pluginSupport === "project-plugin-dropped";
+  const droppedSuffix = pluginDropped
+    ? "; project plugin ignored by ZCode 3.17.1-3.18.x"
+    : "";
+
+  if (
+    pluginInstalled &&
+    pluginSupport === "project-plugin-trust-required"
+  ) {
     return {
+      ...base,
       selected: {
         kind: "plugin",
         pluginDir: input.pluginDir ?? ".zcode/plugins/phronia",
       },
-      build,
+      trust: handshakeFresh ? "confirmed" : "assumed",
+      reason: handshakeFresh
+        ? "project plugin; handshake observed"
+        : "project plugin installed; workspace trust required",
+      pluginTrustRequired: !handshakeFresh,
+    };
+  }
+  if (pluginInstalled && !pluginDropped) {
+    return {
+      ...base,
+      selected: {
+        kind: "plugin",
+        pluginDir: input.pluginDir ?? ".zcode/plugins/phronia",
+      },
       trust: handshakeFresh ? "confirmed" : "assumed",
       reason: handshakeFresh
         ? "project plugin; handshake observed"
         : "project plugin installed",
     };
   }
+
   if (handshakeFresh) {
     return {
+      ...base,
       selected: {
         kind: "project-hooks",
         configPath: input.configPath ?? ".zcode/config.json",
       },
-      build,
       trust: "confirmed",
-      reason: "handshake observed",
+      reason: `handshake observed${droppedSuffix}`,
     };
   }
 
   if (build.class === "hooks-disabled") {
     if (input.bridgeInstalled) {
       return {
+        ...base,
         selected: { kind: "bridge", bridgePath: input.bridgePath ?? "" },
-        build,
         trust: "unknown",
-        reason: "build disables project hooks; using bridge",
+        reason: `build disables project hooks; using bridge${droppedSuffix}`,
       };
     }
     return {
+      ...base,
       selected: {
         kind: "prelude",
         reason: "build disables project hooks and no bridge is installed",
       },
-      build,
       trust: "unknown",
-      reason: "hooks-disabled-no-bridge",
+      reason: `hooks-disabled-no-bridge${droppedSuffix}`,
     };
   }
 
   if (build.class === "hooks-restored") {
     return {
+      ...base,
       selected: {
         kind: "project-hooks",
         configPath: input.configPath ?? ".zcode/config.json",
       },
-      build,
       trust: "assumed",
-      reason: "hooks restored; manual trust required",
+      reason: `hooks restored; manual trust required${droppedSuffix}`,
     };
   }
 
   // Unknown build: prefer project hooks, but only the handshake proves it.
   return {
+    ...base,
     selected: {
       kind: "project-hooks",
       configPath: input.configPath ?? ".zcode/config.json",
     },
-    build,
     trust: "unknown",
-    reason: "build unknown; waiting for the first handshake",
+    reason: `build unknown; waiting for the first handshake${droppedSuffix}`,
   };
 }
 
@@ -194,4 +274,39 @@ export function zcodePathLabel(path: ZcodePath): string {
     case "prelude":
       return `prelude (${path.reason})`;
   }
+}
+
+/**
+ * Human-readable next steps for a project plugin that is present but not on
+ * the active path. Kept pure so `doctor` and `zcode detect` cannot drift.
+ */
+export function zcodePluginGuidance(input: {
+  pluginInstalled: boolean;
+  pluginSupport: ZcodePluginSupport;
+  pluginTrustRequired: boolean;
+  trust: ZcodePathState["trust"];
+}): string[] {
+  if (!input.pluginInstalled) return [];
+  if (input.pluginSupport === "project-plugin-dropped") {
+    return [
+      "This ZCode build ignores project plugins.dirs (3.17.1-3.18.x).",
+      "Upgrade to ZCode >=3.19.0, or pin ZCode <=3.16.3 for automatic loading.",
+    ];
+  }
+  if (
+    input.pluginSupport === "project-plugin-trust-required" &&
+    input.pluginTrustRequired
+  ) {
+    return [
+      "Workspace plugin trust required: open ZCode Settings -> Plugins -> project view,",
+      'trust "phronia", then start a new session.',
+    ];
+  }
+  if (input.pluginSupport === "unknown" && input.trust !== "confirmed") {
+    return [
+      "If the plugin is not active, open ZCode Settings -> Plugins -> project view",
+      "and check for an untrusted workspace plugin (ZCode 3.19+).",
+    ];
+  }
+  return [];
 }

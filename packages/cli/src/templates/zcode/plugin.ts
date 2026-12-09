@@ -124,7 +124,10 @@ const result = spawnSync(
   [...cli.args, "hook", "--platform", "zcode", "--event", event],
   {
     stdio: "inherit",
-    env: process.env,
+    // Keep Python hook children on UTF-8 even when the host locale is not
+    // (for example Chinese Windows cp936). The shared shim also normalizes its
+    // own stdio; this is the process-launcher half of the same boundary.
+    env: { ...process.env, PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8" },
     // Windows ships the CLI as phronia.cmd; cmd.exe is required to execute a
     // batch shim. POSIX (and node/python paths) run the argv directly.
     shell: useShell,

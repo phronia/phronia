@@ -13,23 +13,18 @@
 
 <p align="center">
 <a href="./README_CN.md">简体中文</a> •
-<a href="https://docs.trytrellis.app/">Docs</a> •
-<a href="https://docs.trytrellis.app/start/install-and-first-task">Quick Start</a> •
-<a href="https://docs.trytrellis.app/advanced/multi-platform">Supported Platforms</a> •
-<a href="https://docs.trytrellis.app/start/real-world-scenarios">Use Cases</a>
+<a href="https://github.com/phronia/docs">Docs</a> •
+<a href="#quick-start">Quick Start</a> •
+<a href="./docs/platform-matrix.md">Platforms</a> •
+<a href="#zcode-4x">ZCode 4.x</a>
 </p>
 
 <p align="center">
 <a href="https://www.npmjs.com/package/@phronia/cli"><img src="https://img.shields.io/npm/v/@phronia/cli.svg?style=flat-square&color=2563eb" alt="npm version" /></a>
 <a href="https://www.npmjs.com/package/@phronia/cli"><img src="https://img.shields.io/npm/dw/@phronia/cli?style=flat-square&color=cb3837&label=downloads" alt="npm downloads" /></a>
-<a href="https://github.com/mindfold-ai/Trellis/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-16a34a.svg?style=flat-square" alt="license" /></a>
-<a href="https://github.com/mindfold-ai/Trellis/stargazers"><img src="https://img.shields.io/github/stars/mindfold-ai/Trellis?style=flat-square&color=eab308" alt="stars" /></a>
-<a href="https://docs.trytrellis.app/"><img src="https://img.shields.io/badge/docs-trytrellis.app-0f766e?style=flat-square" alt="docs" /></a>
-<a href="https://discord.com/invite/tWcCZ3aRHc"><img src="https://img.shields.io/badge/Discord-Join-5865F2?style=flat-square&logo=discord&logoColor=white" alt="Discord" /></a>
-<a href="https://github.com/mindfold-ai/Trellis/issues"><img src="https://img.shields.io/github/issues/mindfold-ai/Trellis?style=flat-square&color=e67e22" alt="open issues" /></a>
-<a href="https://github.com/mindfold-ai/Trellis/pulls"><img src="https://img.shields.io/github/issues-pr/mindfold-ai/Trellis?style=flat-square&color=9b59b6" alt="open PRs" /></a>
-<a href="https://deepwiki.com/mindfold-ai/Trellis"><img src="https://img.shields.io/badge/Ask-DeepWiki-blue?style=flat-square" alt="Ask DeepWiki" /></a>
-<a href="https://chatgpt.com/?q=Explain+the+project+mindfold-ai/Trellis+on+GitHub"><img src="https://img.shields.io/badge/Ask-ChatGPT-74aa9c?style=flat-square&logo=openai&logoColor=white" alt="Ask ChatGPT" /></a>
+<a href="https://github.com/phronia/phronia/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-16a34a.svg?style=flat-square" alt="license" /></a>
+<a href="https://github.com/phronia/phronia/stargazers"><img src="https://img.shields.io/github/stars/phronia/phronia?style=flat-square&color=eab308" alt="stars" /></a>
+<a href="https://github.com/phronia/phronia/issues"><img src="https://img.shields.io/github/issues/phronia/phronia?style=flat-square&color=e67e22" alt="open issues" /></a>
 </p>
 
 <p align="center">
@@ -46,34 +41,69 @@
 | **Team-shared standards** | Specs live in the repo, so one person's hard-won workflow or rule can benefit the whole team. |
 | **Multi-platform setup** | Bring the same Phronia structure to 22 AI coding platforms instead of rebuilding your workflow per tool. |
 
-## Prerequisites:
+## Prerequisites
 
 - **Node.js** >= 18
 - **Python** >= 3.9
 
+Phronia's hook shims force UTF-8 I/O themselves. You do not need to change the system locale or set `PYTHONUTF8` for the hooks to work.
+
 ## Quick Start
 
 ```bash
-# 1. Install Phronia. This does not replace an existing
-#    @mindfoldhq/trellis install: the package publishes only the
-#    `phronia` bin, so both CLIs can coexist.
+# 1. Install Phronia.
 npm install -g @phronia/cli@latest
 
-# 2. New project: initialize in your repo
+# 2. New project: initialize in your repo.
 phronia init -u your-name
 
-# 3. Or initialize with the platforms you actually use
+# 3. Or initialize only the platforms you actually use.
 phronia init --cursor --opencode --codex -u your-name
 ```
 
-Existing `.trellis/` project? Migrate without uninstalling the old CLI:
+Existing `.trellis/` project? Migrate without uninstalling the upstream CLI:
 
 ```bash
 phronia adopt --dry-run
 phronia adopt
 ```
 
-See the [Quick Start](https://docs.trytrellis.app/start/install-and-first-task) and [Supported Platforms](https://docs.trytrellis.app/advanced/multi-platform) guides for setup details.
+## ZCode 4.x
+
+ZCode 3.17.1–3.18.x silently ignored project plugin directories. ZCode 3.19.0
+restored them, but only after the user trusts the plugin for that workspace.
+ZCode 3.16.3 and older load them automatically.
+
+The generated files are **per checkout and gitignored**. A fresh clone has no
+`.zcode/config.json`, `.zcode/hooks/`, or `.zcode/plugins/`, so ZCode has
+nothing to list until Phronia generates them on that machine.
+
+1. Initialize or repair this checkout:
+
+   ```bash
+   # New project
+   phronia init -u your-name
+
+   # Existing project or fresh clone
+   phronia update
+
+   # Repair only the ZCode surface
+   phronia doctor --platform zcode
+   ```
+
+2. In ZCode, open **Settings → Plugins → project/workspace view** and trust
+   **phronia**. Trust is stored outside the repository; it applies to new
+   sessions, not the session that is already open.
+
+3. Start a new session. After the first prompt, Phronia writes
+   `.phronia/.runtime/harness/zcode.json`. `phronia doctor --platform zcode`
+   should then report the plugin path as confirmed.
+
+4. On ZCode 3.17.1–3.18.x, project plugins are ignored by the host. Upgrade to
+   3.19.0 or newer, or pin 3.16.3.
+
+Do not commit `.zcode/config.json`, `.zcode/hooks/`, or `.zcode/plugins/`.
+They contain machine-local paths and are regenerated per checkout.
 
 ## How to Use
 
@@ -95,7 +125,9 @@ Phronia runs a 4-phase loop with auto-invoked skills and sub-agents:
 
 ## Parallel Tasks and Coordinator Mode
 
-Phronia can run several independent tasks side by side and land them serially. The workflow is optional and builds on the same tasks, PRDs, worktrees, and archive flow.
+Phronia can run several independent tasks side by side and land them serially.
+The workflow is optional and builds on the same tasks, PRDs, worktrees, and
+archive flow.
 
 ```bash
 # Declare each task's surface in task.json: meta.parallel.touches / depends_on
@@ -114,15 +146,11 @@ Caveats:
 - **Locks are repository-local.** The integration lock and workspace claim are shared by the worktrees of one repository (one object database); they are not cross-machine locks. Team projects should use remote mode and the forge's merge queue. Phronia never merges remotely.
 - **Coordinator mode is gated.** `phronia task parallel dispatch --batch <id>` only emits a manifest; your harness spawns the sub-agents. It requires parallel sub-agents with per-task workspaces — Claude Code is the only verified candidate today. Codex and ZCode fall back to multi-session (one window/worktree per task) or serial; unverified platforms are unsupported. Run `phronia task parallel status --json` to see the gate.
 
-## Resources
+## Supported Platforms
 
-| Need                            | Link                                                                           |
-| ------------------------------- | ------------------------------------------------------------------------------ |
-| Install Phronia in a repo       | [Quick Start](https://docs.trytrellis.app/start/install-and-first-task)        |
-| Understand platform differences | [Supported Platforms](https://docs.trytrellis.app/advanced/multi-platform)     |
-| See the workflow in practice    | [Real-World Scenarios](https://docs.trytrellis.app/start/real-world-scenarios) |
-| Start from spec templates       | [Spec Templates](https://docs.trytrellis.app/templates/specs-index)            |
-| Track releases                  | [Changelog](https://docs.trytrellis.app/changelog)                             |
+Phronia installs per-platform skills, commands, agents, and hooks. See
+[`docs/platform-matrix.md`](./docs/platform-matrix.md) for the capability
+matrix across the 22 configured platforms.
 
 ## FAQ
 
@@ -155,9 +183,11 @@ No. Many teams start by letting AI draft specs from existing code and then tight
 </details>
 
 <details>
-<summary><strong>Can teams use this without constant conflicts?</strong></summary>
+<summary><strong>Why do my ZCode hooks not run after cloning a repository?</strong></summary>
 
-Yes. Personal workspace journals stay separate per developer, while shared specs and tasks stay in the repo where they can be reviewed and improved like any other project artifact.
+`.zcode` is generated per checkout and gitignored. Run `phronia update` or
+`phronia doctor --platform zcode`, trust the plugin in ZCode Settings, and start
+a new session. See [ZCode 4.x](#zcode-4x).
 
 </details>
 
@@ -180,19 +210,10 @@ writes until the conflict is resolved.
 
 </details>
 
-## Star History
+## License & Provenance
 
-[![Star History Chart](https://star-history.dera.page/svg?repos=mindfold-ai/Trellis&type=Date)](https://star-history.dera.page/#mindfold-ai/Trellis&Date)
+Phronia is released under the [AGPL-3.0 license](./LICENSE).
 
-## Community & Resources
-
-- [Official Docs](https://docs.trytrellis.app/)
-- [GitHub Issues](https://github.com/mindfold-ai/Trellis/issues)
-- [Discord](https://discord.com/invite/tWcCZ3aRHc)
-- [Tech Blog](https://docs.trytrellis.app/blog)
-
-<p align="center">
-<a href="https://github.com/mindfold-ai/Trellis">Official Repository</a> •
-<a href="https://github.com/mindfold-ai/Trellis/blob/main/LICENSE">AGPL-3.0 License</a> •
-Built by <a href="https://github.com/mindfold-ai">Mindfold</a>
-</p>
+Phronia is a fork of [Mindfold Trellis](https://github.com/mindfold-ai/Trellis).
+Upstream attribution is preserved in [NOTICE.md](./NOTICE.md); the modification
+log is in [docs/legal/modification-log.md](./docs/legal/modification-log.md).
