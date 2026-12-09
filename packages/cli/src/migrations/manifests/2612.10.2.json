@@ -1,0 +1,9 @@
+{
+  "version": "2612.10.2",
+  "description": "Generate .zcode/.gitignore for machine-local ZCode files",
+  "breaking": false,
+  "recommendMigrate": false,
+  "changelog": "- `phronia init`, `phronia update`, and `phronia doctor --platform zcode` now write `.zcode/.gitignore`.\n- `.zcode/config.json`, `.zcode/hooks/`, and `.zcode/plugins/` are per-checkout and machine-local, so a normal `git add` can no longer stage them.\n- The shared `.zcode/agents/`, `.zcode/commands/`, and `.zcode/skills/` remain tracked.",
+  "migrations": [],
+  "notes": "No migration required. Existing projects that already tracked the machine-local files should run `git rm -r --cached .zcode/config.json .zcode/hooks .zcode/plugins` once."
+}
