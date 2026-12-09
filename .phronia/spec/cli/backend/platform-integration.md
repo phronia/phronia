@@ -2139,6 +2139,35 @@ The hook uses `find_trellis_root()` to walk up from CWD until it finds `.trellis
 
 ZCode hook commands must also make the script path itself CWD-robust. Use the ZCode project-root placeholder in `.zcode/config.json`, for example `{{PYTHON_CMD}} "${ZCODE_PROJECT_DIR}/.zcode/hooks/inject-workflow-state.py"`, rather than `{{PYTHON_CMD}} .zcode/hooks/inject-workflow-state.py`. The Python hook's `find_trellis_root()` only runs after Python opens the script; a cwd-relative command can fail before the hook starts if ZCode launches from a nested directory such as `.github/docs/...`.
 
+### Python Hook I/O and ZCode Plugin Support
+
+Python hook shims are the locale boundary between a host and the core. Every
+shim must:
+
+- call `sys.stdin/stdout/stderr.reconfigure(encoding="utf-8", errors="replace")`
+  at startup, tolerating streams that cannot be reconfigured;
+- run `phronia context` with `encoding="utf-8", errors="replace"` and pass
+  `PYTHONUTF8=1` / `PYTHONIOENCODING=utf-8` to the child.
+
+Do not rely on the harness to set UTF-8. ZCode 4.2 injects those variables into
+hook processes, but Claude Code, Cursor, and other hosts do not; a Chinese
+Windows (cp936) host otherwise raises `UnicodeDecodeError` while decoding the
+core's UTF-8 JSON and `UnicodeEncodeError` while writing characters such as `✓`.
+
+ZCode project plugin support is versioned independently from project hook
+support:
+
+| ZCode | Project `plugins.dirs` |
+| --- | --- |
+| `<=3.16.3` | loaded automatically |
+| `3.17.1–3.18.x` | silently dropped |
+| `>=3.19.0` | loaded only after per-workspace trust |
+
+`classifyZcodePluginSupport()` in `@phronia/core` is the source of truth;
+`doctor` renders `zcodePluginGuidance()` instead of re-deriving the matrix.
+The plugin path state must never report an installed project plugin as active
+on a build that drops `plugins.dirs`.
+
 ### Why No State Machine / No Extra `task.json` Fields
 
 After first-principles analysis (historical task:
