@@ -1,0 +1,9 @@
+{
+  "version": "2612.10.1",
+  "description": "ZCode 4.x onboarding and Windows hook I/O fix",
+  "breaking": false,
+  "recommendMigrate": false,
+  "changelog": "- The shared Python hook shim now forces UTF-8 stdio and decodes core output explicitly, so Chinese Windows (cp936) hosts no longer crash hooks.\n- `doctor --platform zcode` classifies ZCode project-plugin support (auto, dropped, trust-required) and prints the next action.\n- The README and README_CN are Phronia-owned onboarding docs, including per-checkout `.zcode` generation and workspace plugin trust.",
+  "migrations": [],
+  "notes": "No migration required."
+}

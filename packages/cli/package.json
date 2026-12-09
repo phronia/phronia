@@ -1,6 +1,6 @@
 {
   "name": "@phronia/cli",
-  "version": "2612.3.2",
+  "version": "2612.10.1",
   "description": "Phronia \u2014 practical wisdom for AI-assisted software development",
   "type": "module",
   "main": "./dist/index.js",
