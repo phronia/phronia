@@ -33,6 +33,15 @@
       "last_error": null,
       "log_ref": ".phronia/.runtime/integration-logs/zcode-4x-onboarding-2026-12-09T16-03-36-109Z.log",
       "updated_at": "2026-12-09T16:03:36.262Z"
+    },
+    "spec_sync": {
+      "status": "synced",
+      "commit": "ad204051b6d7d362c3ec656390ab6e52c22726bd",
+      "synced_at": "2026-12-09T16:05:40.962Z",
+      "refs": [
+        ".phronia/tasks/12-09-zcode-4x-onboarding"
+      ],
+      "mode": "agent"
     }
   }
 }
