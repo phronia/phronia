@@ -118,8 +118,9 @@ semver ranges; there is no newest-shard fallback:
 
 | Adapter | Range | Background dispatch |
 | --- | --- | --- |
-| `dsh@v1` | `>=0.1.0-rc.6 <0.2.0` | `supported` (has `run_in_background`) |
-| `dsh@v2` | `>=0.2.0-rc.1 <0.3.0` | `0.2.0.x` supported; `>=0.2.1` foreground-only |
+| `dsh@v1` | `>=0.1.0-rc.6 <0.2.0-0` | `supported` (has `run_in_background`) |
+| `dsh@v2` | `>=0.2.0-rc.1 <0.3.0-0` | `0.2.0.x` supported; `>=0.2.1` foreground-only |
+| `dsh@v3` | `>=0.4.0-rc.2 <0.5.0-0` | `supported` (start-and-return activation with settlement notification) |
 | unverified | anything else | `unknown` (workflow dispatches foreground) |
 
 Rules:
@@ -128,15 +129,29 @@ Rules:
   shard ranges. `packages/cli/test/release-lockstep.test.ts` proves it by
   comparing `satisfiesRange` over both the engine and the shard union, not by
   string equality.
-- Both generations replay `session-start`, `user-prompt`, `subagent-spawn`,
+- Every generation replays `session-start`, `user-prompt`, `subagent-spawn`,
   and `pre-shell` fixtures under
-  `packages/testing/fixtures/contract/dsh-{v1,v2}-*`.
+  `packages/testing/fixtures/contract/dsh-{v1,v2,v3}-*`.
 - A harness version outside every shard is `unsupported`; a handshake
   `adapterId` that differs from the selected adapter is `schema-drift`. Neither
   path upgrades capability.
 - The background mode is a data table (`DSH_BACKGROUND_MATRIX` in
   `packages/dsh-plugin/src/compat.ts`), not an `if` tree. Adding a verified
   host version is a row, and an unlisted version stays `unknown`.
+- Upper bounds end in `-0` so prereleases of the next unsupported minor do not
+  leak into a shard when the host checks `engines.dsh` with
+  `includePrerelease: true`. Core range matching is prerelease-aware and
+  supports `||`; 0.3.x and 0.4 prereleases before rc.2 remain unsupported.
+- `dsh@v3` records the verified 0.4 host contracts: command handlers accept
+  `CommandInvocation.rawInput` and return a `CommandResult` envelope; live cwd
+  prefers `workingDirectory.get(session)`; compaction visibility prefers
+  `Session.deriveMessages()`; subagent classification uses
+  `session.header.origin === "subagent"` and `header.parentSession` (side and
+  rewind sessions stay on the main path). A child's 0.4 relay attribution
+  prefix is stripped before role/task derivation so the admission-time plan
+  cache is reused. If version probing is unavailable, command result
+  adaptation follows the invocation shape instead of assuming the old
+  string-only contract.
 
 **Templates**
 
