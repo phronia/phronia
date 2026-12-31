@@ -288,3 +288,26 @@ Make phronia init/update/doctor write .zcode/.gitignore so config.json, hooks/, 
 ### Status
 
 [OK] **Completed**
+
+
+## Session 11: DSH 0.4 plugin compatibility
+<!-- phronia-session: v=2 fp=e96781edbaf6666d -->
+
+**Date**: 2026-12-31
+**Task**: DSH 0.4 plugin compatibility
+**Package**: cli
+**Branch**: `main`
+
+### Summary
+
+Added dsh@v3 for DSH 0.4.0-rc.2+, adapted commands, live cwd, compaction checks, and subagent lineage/relay handling; preserved v1/v2 and added contract fixtures.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `358517ee9f49cf9116d98163e34e7dc31776f5e9` | feat(dsh): support DeepSeek Harness 0.4 |
+
+### Status
+
+[OK] **Completed**
