@@ -1,6 +1,6 @@
 # Spec delta
 
-## Target
+## Target files
 
 - `.phronia/spec/cli/backend/adapter-generations.md`
 - `.phronia/spec/cli/backend/platform-integration.md`
