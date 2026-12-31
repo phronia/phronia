@@ -1,0 +1,9 @@
+{
+  "version": "2612.31.1",
+  "description": "Support DeepSeek Harness 0.4 in the host plugin",
+  "breaking": false,
+  "recommendMigrate": false,
+  "changelog": "- Add the `dsh@v3` adapter for DeepSeek Harness `>=0.4.0-rc.2 <0.5.0-0` and publish the matching `@phronia/dsh` engine range.\n- Adapt command results, live working-directory lookup, compaction checks, and subagent lineage/initial-prompt parsing to the 0.4 host contract.\n- Preserve support for DSH 0.1 and 0.2 and add contract fixtures for all three adapter generations.",
+  "migrations": [],
+  "notes": "No migration required. Upgrade @phronia/dsh to use the new adapter with DeepSeek Harness 0.4."
+}
