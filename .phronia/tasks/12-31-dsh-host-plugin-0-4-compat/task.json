@@ -33,6 +33,15 @@
       "last_error": null,
       "log_ref": ".phronia/.runtime/integration-logs/dsh-host-plugin-0-4-compat-2026-12-31T03-43-28-204Z.log",
       "updated_at": "2026-12-31T03:43:33.022Z"
+    },
+    "spec_sync": {
+      "status": "synced",
+      "commit": "4b860b2edd7930fb676869e7e563c79022d091df",
+      "synced_at": "2026-12-31T03:51:33.288Z",
+      "refs": [
+        ".phronia/tasks/12-31-dsh-host-plugin-0-4-compat"
+      ],
+      "mode": "agent"
     }
   }
 }
