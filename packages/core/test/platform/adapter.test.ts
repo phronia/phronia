@@ -34,6 +34,23 @@ describe("semver ranges", () => {
     expect(satisfiesRange("1.2.9", "~1.2.0")).toBe(true);
     expect(satisfiesRange("1.3.0", "~1.2.0")).toBe(false);
   });
+
+  it("orders prereleases and supports explicit range unions", () => {
+    const range =
+      ">=0.1.0-rc.6 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.4.0-rc.2 <0.5.0-0";
+    expect(satisfiesRange("0.1.0-rc.6", range)).toBe(true);
+    expect(satisfiesRange("0.2.0-rc.1", range)).toBe(true);
+    expect(satisfiesRange("0.2.0-alpha.1", range)).toBe(false);
+    expect(satisfiesRange("0.4.0-rc.2", range)).toBe(true);
+    expect(satisfiesRange("0.4.0-rc.10", range)).toBe(true);
+    expect(satisfiesRange("0.4.0", range)).toBe(true);
+    expect(satisfiesRange("0.4.0-rc.1", range)).toBe(false);
+    expect(satisfiesRange("0.4.0-alpha.1", range)).toBe(false);
+    expect(satisfiesRange("0.3.0-rc.1", range)).toBe(false);
+    expect(satisfiesRange("0.3.9", range)).toBe(false);
+    expect(satisfiesRange("0.5.0", range)).toBe(false);
+    expect(satisfiesRange("0.5.0-rc.1", range)).toBe(false);
+  });
 });
 
 describe("harness probing", () => {
@@ -205,6 +222,7 @@ describe("adapter selection", () => {
     expect(adaptersFor("dsh").map((entry) => entry.id)).toEqual([
       "dsh@v1",
       "dsh@v2",
+      "dsh@v3",
     ]);
   });
 
@@ -246,6 +264,26 @@ describe("dsh adapter shards", () => {
       selectAdapter({ platform: "dsh", detection: detected("0.2.2-rc.5") })
         .adapter?.id,
     ).toBe("dsh@v2");
+  });
+
+  it("selects dsh@v3 only for the verified 0.4 range", () => {
+    for (const version of ["0.4.0-rc.2", "0.4.0-rc.3", "0.4.0", "0.4.8"]) {
+      expect(
+        selectAdapter({ platform: "dsh", detection: detected(version) }),
+        version,
+      ).toMatchObject({ status: "ok", adapter: { id: "dsh@v3" } });
+    }
+    for (const version of [
+      "0.4.0-alpha.1",
+      "0.4.0-rc.1",
+      "0.5.0-rc.1",
+      "0.5.0",
+    ]) {
+      expect(
+        selectAdapter({ platform: "dsh", detection: detected(version) }),
+        version,
+      ).toMatchObject({ status: "unsupported", adapter: null });
+    }
   });
 
   it("marks an unverified dsh major unsupported without a newest-shard fallback", () => {

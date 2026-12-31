@@ -22,15 +22,23 @@ import {
   sessionIdFromPayload,
   stringValue,
 } from "./payload.js";
-import { cwdOf } from "./session-gate.js";
+import { cwdOf, liveCwdOf } from "./session-gate.js";
 import type { DisposableLike } from "./tools.js";
+
+export type DshCommandResult =
+  | { kind: "success"; text?: string }
+  | { kind: "error"; text: string };
+
+export type DshCommandHandlerResult = string | DshCommandResult;
 
 export interface DshCommandDefinition {
   name: string;
   description: string;
   /** Keep empty invocations out of the durable model log. */
   recordInput: false;
-  handler: (context?: unknown) => Promise<string> | string;
+  handler: (
+    context?: unknown,
+  ) => Promise<DshCommandHandlerResult> | DshCommandHandlerResult;
 }
 
 export interface DshCommandsService {
@@ -61,6 +69,10 @@ export type CommandRunner = (
 export interface CommandDeps {
   run?: CommandRunner;
   env?: NodeJS.ProcessEnv;
+  /** Resolve the live session directory; defaults to payload/header metadata. */
+  resolveCwd?: (context: unknown) => string | null;
+  /** v3 command handlers return CommandResult instead of text. */
+  commandResultEnvelope?: boolean;
 }
 
 export const COMMAND_NAMES = {
@@ -91,6 +103,7 @@ export function createCommandDefinitions(
 ): DshCommandDefinition[] {
   const run = deps.run ?? DEFAULT_RUN;
   const env = deps.env ?? process.env;
+  const resolveCwd = deps.resolveCwd ?? cwdOf;
 
   return [
     {
@@ -98,21 +111,21 @@ export function createCommandDefinitions(
       description: "Show the active Phronia task and working-tree status (read-only)",
       recordInput: false,
       handler: async (context) =>
-        statusCommand(context, config, { run, env }),
+        statusCommand(context, config, { run, env, resolveCwd }),
     },
     {
       name: COMMAND_NAMES.finish,
       description: "Show the read-only Phronia completion checklist (does not clear the task)",
       recordInput: false,
       handler: async (context) =>
-        finishCommand(context, config, { run, env }),
+        finishCommand(context, config, { run, env, resolveCwd }),
     },
     {
       name: COMMAND_NAMES.doctor,
       description: "Report dsh plugin evidence; --fix repairs project dsh templates only",
       recordInput: false,
       handler: async (context) =>
-        doctorCommand(context, config, { run, env }),
+        doctorCommand(context, config, { run, env, resolveCwd }),
     },
   ];
 }
@@ -124,8 +137,28 @@ export function registerCommands(
 ): (() => void) | null {
   if (typeof host.commands?.register !== "function") return null;
   const disposers: (() => void)[] = [];
-  for (const definition of createCommandDefinitions(config, deps)) {
-    const disposable = host.commands.register(definition);
+  const commandDeps: CommandDeps = deps.resolveCwd
+    ? deps
+    : { ...deps, resolveCwd: (context) => liveCwdOf(host, context) };
+  for (const definition of createCommandDefinitions(config, commandDeps)) {
+    const adaptResult = deps.commandResultEnvelope !== false;
+    const registered = adaptResult
+      ? {
+          ...definition,
+          handler: async (
+            context?: unknown,
+          ): Promise<DshCommandHandlerResult> => {
+            const result = await definition.handler(context);
+            const envelope =
+              deps.commandResultEnvelope === true ||
+              isStructuredCommandInvocation(context);
+            return envelope && typeof result === "string"
+              ? { kind: "success", text: result }
+              : result;
+          },
+        }
+      : definition;
+    const disposable = host.commands.register(registered);
     if (typeof disposable === "function") disposers.push(disposable);
     else if (disposable && typeof disposable.dispose === "function") {
       disposers.push(() => disposable.dispose?.());
@@ -134,6 +167,14 @@ export function registerCommands(
   return () => {
     for (const dispose of disposers) dispose();
   };
+}
+
+function isStructuredCommandInvocation(context: unknown): boolean {
+  const record = asRecord(context);
+  return (
+    typeof record?.commandId === "string" &&
+    typeof record.rawInput === "string"
+  );
 }
 
 interface Invocation {
@@ -147,13 +188,16 @@ interface Invocation {
 function readInvocation(
   context: unknown,
   config: ResolvedDshPluginConfig,
+  resolveCwd: (context: unknown) => string | null,
 ): Invocation {
   const record = asRecord(context) ?? {};
-  const cwd = cwdOf(record);
+  const cwd = resolveCwd(context);
   return {
     sessionId: sessionIdFromPayload(record),
     cwd,
-    args: stringArgs(record.args ?? record.arguments ?? record.input),
+    args: stringArgs(
+      record.args ?? record.arguments ?? record.rawInput ?? record.input,
+    ),
     attachments: attachmentCount(record),
     projectRoot:
       cwd === null ? null : findProjectRoot(cwd, config.projectMarkers),
@@ -184,9 +228,9 @@ function attachmentCount(record: Record<string, unknown>): number {
 async function statusCommand(
   context: unknown,
   config: ResolvedDshPluginConfig,
-  deps: Required<Pick<CommandDeps, "run" | "env">>,
+  deps: Required<Pick<CommandDeps, "run" | "env" | "resolveCwd">>,
 ): Promise<string> {
-  const invocation = readInvocation(context, config);
+  const invocation = readInvocation(context, config, deps.resolveCwd);
   if (invocation.attachments > 0 || invocation.args.length > 0) {
     return `${COMMAND_NAMES.status}: takes no arguments or attachments.`;
   }
@@ -205,9 +249,9 @@ async function statusCommand(
 async function finishCommand(
   context: unknown,
   config: ResolvedDshPluginConfig,
-  deps: Required<Pick<CommandDeps, "run" | "env">>,
+  deps: Required<Pick<CommandDeps, "run" | "env" | "resolveCwd">>,
 ): Promise<string> {
-  const invocation = readInvocation(context, config);
+  const invocation = readInvocation(context, config, deps.resolveCwd);
   if (invocation.attachments > 0 || invocation.args.length > 0) {
     return `${COMMAND_NAMES.finish}: takes no arguments or attachments.`;
   }
@@ -235,9 +279,9 @@ async function finishCommand(
 async function doctorCommand(
   context: unknown,
   config: ResolvedDshPluginConfig,
-  deps: Required<Pick<CommandDeps, "run" | "env">>,
+  deps: Required<Pick<CommandDeps, "run" | "env" | "resolveCwd">>,
 ): Promise<string> {
-  const invocation = readInvocation(context, config);
+  const invocation = readInvocation(context, config, deps.resolveCwd);
   if (invocation.attachments > 0) {
     return `${COMMAND_NAMES.doctor}: takes no attachments.`;
   }
@@ -295,7 +339,7 @@ interface ActiveTaskError {
 async function readActiveTask(
   invocation: Invocation,
   config: ResolvedDshPluginConfig,
-  deps: Required<Pick<CommandDeps, "run" | "env">>,
+  deps: Required<Pick<CommandDeps, "run" | "env" | "resolveCwd">>,
 ): Promise<ActiveTaskReport | ActiveTaskError> {
   if (!invocation.projectRoot) {
     return {
@@ -371,7 +415,7 @@ function readTaskStatus(root: string, taskPath: string): string | null {
 
 async function gitStatus(
   invocation: Invocation,
-  deps: Required<Pick<CommandDeps, "run" | "env">>,
+  deps: Required<Pick<CommandDeps, "run" | "env" | "resolveCwd">>,
 ): Promise<string> {
   if (!invocation.projectRoot) return "Git: unavailable (no project root)";
   const result = await deps.run("git", ["status", "--short"], {

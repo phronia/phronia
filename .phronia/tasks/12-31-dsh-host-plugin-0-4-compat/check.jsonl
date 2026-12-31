@@ -1,0 +1,3 @@
+{"file":".phronia/spec/cli/backend/adapter-generations.md","reason":"Verify shard selection, fail-closed versions, and evidence consistency"}
+{"file":".phronia/spec/cli/backend/platform-integration.md","reason":"Verify platform matrix and capability registration"}
+{"file":".phronia/spec/cli/unit-test/conventions.md","reason":"Verify regression coverage and test isolation"}

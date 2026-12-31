@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   SessionProjectGate,
   cwdOf,
+  liveCwdOf,
   sessionIdOf,
 } from "../src/session-gate.js";
 
@@ -104,5 +105,39 @@ describe("session extraction helpers", () => {
     expect(cwdOf({ agent: { cwd: "/agent" } })).toBe("/agent");
     expect(cwdOf({ session: { cwd: "/session" } })).toBe("/session");
     expect(cwdOf({})).toBeNull();
+  });
+
+  it("prefers the live workingDirectory service over session header metadata", () => {
+    const session = { header: { id: "s1", cwd: "/original" } };
+    const execution = { agent: { session } };
+    const getWorkingDirectory = vi.fn((candidate: unknown) =>
+      candidate === session ? "/moved/live" : null,
+    );
+    const host = {
+      get: (name: string) =>
+        name === "workingDirectory" ? { get: getWorkingDirectory } : undefined,
+    };
+    expect(liveCwdOf(host, execution)).toBe("/moved/live");
+    expect(getWorkingDirectory).toHaveBeenCalledWith(session);
+  });
+
+  it("falls back to legacy cwd metadata when the live service is absent or fails", () => {
+    const execution = {
+      agent: { session: { header: { cwd: "/original" } } },
+    };
+    expect(liveCwdOf(undefined, execution)).toBe("/original");
+    expect(
+      liveCwdOf(
+        {
+          get: () => ({
+            get: () => {
+              throw new Error("disposed");
+            },
+          }),
+        },
+        execution,
+      ),
+    ).toBe("/original");
+    expect(liveCwdOf({ get: () => ({}) }, execution)).toBe("/original");
   });
 });

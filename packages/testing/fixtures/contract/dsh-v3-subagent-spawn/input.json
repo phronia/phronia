@@ -1,0 +1,5 @@
+{
+  "session_id": "demo",
+  "subagent_type": "phronia-implement",
+  "prompt": "Active task: .phronia/tasks/demo-task\n\nImplement the fixture task."
+}

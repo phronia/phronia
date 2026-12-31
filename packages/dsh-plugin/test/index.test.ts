@@ -252,6 +252,78 @@ describe("dsh plugin lifecycle", () => {
     expect(has).toHaveBeenCalled();
   });
 
+  it("injects an enter decision and detects compaction from 0.4 session history", async () => {
+    const fake = fakeContext();
+    const calls: ContextBridgeOptions[] = [];
+    const runContext = vi.fn(async (options: ContextBridgeOptions) => {
+      calls.push(options);
+      return bridgeResponse("breadcrumb");
+    });
+    let visibleMessages: unknown[] = [];
+    const deriveMessages = vi.fn(() => visibleMessages);
+    const session = {
+      header: { id: "s1", cwd: root },
+      deriveMessages,
+    };
+    const handler = createPreStepHandler(
+      fake.ctx,
+      resolveConfig(undefined),
+      handshake,
+      {
+        runContext: runContext as unknown as typeof import("../src/context-bridge.js").runContextBridge,
+        env: {},
+      },
+    );
+    const user = (id: string, text: string) => ({
+      id,
+      role: "user",
+      content: [{ type: "text", text }],
+      source: { kind: "user" },
+    });
+    const first = {
+      agent: { session },
+      messages: [user("u1", "continue")],
+      turn: 1,
+      step: 1,
+    };
+    const entered = (await handler(first, () => ({
+      kind: "enter",
+      messages: first.messages,
+    }))) as { kind: string; messages: unknown[] };
+    expect(entered.kind).toBe("enter");
+    expect(JSON.stringify(entered.messages)).toContain("breadcrumb");
+    expect(JSON.stringify(entered.messages)).toContain("phronia");
+
+    visibleMessages = entered.messages;
+    const second = {
+      ...first,
+      step: 2,
+      messages: [user("u2", "continue")],
+    };
+    const continued = (await handler(second, () => ({
+      kind: "enter",
+      messages: second.messages,
+    }))) as { kind: string; messages: unknown[] };
+    expect(continued.messages).toHaveLength(1);
+    expect(JSON.stringify(continued.messages)).not.toContain("breadcrumb");
+    expect(calls[1]?.event).toBe("user-prompt");
+    expect(deriveMessages).toHaveBeenCalled();
+
+    visibleMessages = [];
+    const compacted = {
+      ...first,
+      step: 3,
+      messages: [user("u3", "continue")],
+    };
+    const recovered = (await handler(compacted, () => ({
+      kind: "enter",
+      messages: compacted.messages,
+    }))) as { kind: string; messages: unknown[] };
+    expect(calls[2]?.event).toBe("session-start");
+    expect(recovered.messages).toHaveLength(2);
+    expect(JSON.stringify(recovered.messages[0])).toContain("breadcrumb");
+  });
+
   it("skips subagent sessions in Phase 1", async () => {
     const fake = fakeContext();
     const runContext = vi.fn(async () => bridgeResponse("child"));
@@ -382,6 +454,43 @@ describe("dsh plugin lifecycle", () => {
     expect(fake.disposeCallbacks).toHaveLength(1);
     fake.disposeCallbacks[0]();
     expect(toolDispose).toHaveBeenCalledTimes(2);
+  });
+
+  it("enables the 0.4 command envelope and resolves the live working directory", async () => {
+    const registered: DshCommandDefinition[] = [];
+    const session = { header: { id: "s-live", cwd: "/stale/header" } };
+    const fake = fakeContext({
+      get: (name: string) =>
+        name === "workingDirectory"
+          ? { get: (candidate: unknown) => (candidate === session ? root : null) }
+          : undefined,
+    });
+    apply(
+      {
+        ...fake.ctx,
+        commands: {
+          register(definition) {
+            registered.push(definition);
+            return vi.fn();
+          },
+        },
+      },
+      { harnessVersion: "0.4.0-rc.2" },
+    );
+    expect(
+      fake.shellSpecs[0]?.resolve({ agent: { session } }),
+    ).toEqual({ DSH_PHRONIA_CONTEXT_ID: "dsh_s-live" });
+    const result = await registered[0]?.handler({
+      commandId: "cmd-v3",
+      rawInput: "",
+      attachments: [{}],
+      signal: new AbortController().signal,
+      agent: { session },
+    });
+    expect(result).toMatchObject({ kind: "success" });
+    expect(typeof result === "object" ? result.text : result).toContain(
+      "takes no arguments",
+    );
   });
 
   it("adds the concrete host capability line to injected context", async () => {

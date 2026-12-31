@@ -148,6 +148,9 @@ In dsh:
   subscribing to live `subagent/end`. `tools/pre-execute` remains
   admission-only for the native fallback; the child's first `agent/pre-step`
   performs the context push.
+- `@phronia/dsh` supports DeepSeek Harness 0.1.x, 0.2.x, and 0.4.0-rc.2 or
+  newer 0.4.x below 0.5.0. On 0.4 it reads live directories from the `workingDirectory`
+  service and returns structured command results; 0.3.x remains unsupported.
 - `phronia doctor --platform dsh --fix` repairs project dsh template drift
   (missing or pristine files) and keeps user-modified files. It never writes a
   dsh profile.

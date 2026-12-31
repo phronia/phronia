@@ -27,6 +27,7 @@ import {
   DSH_EVIDENCE_DISPATCH_TOOL,
   PLUGIN_ID,
   subagentBackgroundForVersion,
+  usesCommandResultEnvelope,
 } from "./compat.js";
 import {
   diagnoseMissingCommands,
@@ -90,7 +91,7 @@ import {
   type DisposableLike,
   type DshShellEnvHost,
 } from "./session-env.js";
-import { SessionProjectGate, cwdOf } from "./session-gate.js";
+import { SessionProjectGate, liveCwdOf } from "./session-gate.js";
 import {
   createDispatchHandler,
   injectChildFallback,
@@ -226,7 +227,10 @@ export function apply(
   if (hasShellEnv) {
     try {
       trackDisposable(
-        registerSessionEnv(ctx, { gate: sessionGate }),
+        registerSessionEnv(ctx, {
+          gate: sessionGate,
+          resolveCwd: (value) => liveCwdOf(ctx, value),
+        }),
         disposers,
       );
       events.push(DSH_EVENT_SHELL_ENV);
@@ -301,6 +305,7 @@ export function apply(
         ledger,
         isPhroniaSession: (sessionId, cwd) =>
           sessionGate.isPhroniaSession(sessionId, cwd),
+        resolveCwd: (value) => liveCwdOf(ctx, value),
       });
       trackDisposable(ctx.tools?.register?.(wait.definition), disposers);
       disposers.push(wait.disposeAll);
@@ -326,6 +331,7 @@ export function apply(
           observeProjectRoot: (sessionId, cwd) =>
             sessionGate.observe(sessionId, cwd),
           writeEvidence: (root, meta) => writeHandshakeFromMeta(root, meta),
+          resolveCwd: (value) => liveCwdOf(ctx, value),
         },
       );
       trackDisposable(ctx.tools?.register?.(dispatch.definition), disposers);
@@ -346,7 +352,12 @@ export function apply(
 
   if (hasCommands) {
     try {
-      const dispose = registerCommands(ctx, resolved);
+      const dispose = registerCommands(ctx, resolved, {
+        commandResultEnvelope:
+          harnessVersion === null
+            ? undefined
+            : usesCommandResultEnvelope(harnessVersion),
+      });
       if (dispose) disposers.push(dispose);
       events.push(DSH_EVENT_COMMANDS);
       capabilities.commands = true;
@@ -435,7 +446,7 @@ export function createPreStepHandler(
     }
 
     if (isSubagentPayload(payload)) {
-      const childCwd = cwdOf(payload);
+      const childCwd = liveCwdOf(ctx, payload);
       if (childCwd !== null) sessionGate.observe(sessionId, childCwd);
       const childRender: { value: RenderedContext | null } = { value: null };
       await injectChildFallback(payload, ctx, config, handshake, {
@@ -450,6 +461,7 @@ export function createPreStepHandler(
         onRendered: (rendered) => {
           childRender.value = rendered;
         },
+        resolveCwd: (value) => liveCwdOf(ctx, value),
       });
       const decision = await next?.();
       const rendered = childRender.value;
@@ -460,7 +472,7 @@ export function createPreStepHandler(
 
     // A session without a cwd cannot be proven to belong to a Phronia project;
     // stay inert instead of classifying it by the process directory.
-    const cwd = cwdOf(payload);
+    const cwd = liveCwdOf(ctx, payload);
     if (cwd === null) return next?.();
 
     const state = stateFor(sessions, sessionId);
@@ -473,9 +485,15 @@ export function createPreStepHandler(
     }
 
     const step = numberValue(payload.step);
+    const session = asRecord(asRecord(payload.agent)?.session);
     const visible =
       state.injectedOnce && state.lastMarker
-        ? markerVisible(ctx.sessionProjections, sessionId, state.lastMarker)
+        ? markerVisible(
+            ctx.sessionProjections,
+            sessionId,
+            state.lastMarker,
+            session,
+          )
         : null;
     const compacted = visible === false;
     const first =
@@ -559,7 +577,19 @@ function markerVisible(
   service: DshSessionProjectionService | undefined,
   sessionId: string,
   marker: string,
+  session?: Record<string, unknown> | null,
 ): boolean | null {
+  const deriveMessages = session?.deriveMessages;
+  if (typeof deriveMessages === "function") {
+    try {
+      const messages = deriveMessages.call(session);
+      if (Array.isArray(messages)) {
+        return projectionContains(messages, marker);
+      }
+    } catch {
+      // Fall through to legacy projection services while a session is closing.
+    }
+  }
   if (!service) return null;
   if (typeof service.has === "function") {
     return service.has(sessionId, marker);

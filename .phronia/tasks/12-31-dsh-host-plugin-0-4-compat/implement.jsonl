@@ -1,0 +1,4 @@
+{"file":".phronia/spec/cli/backend/adapter-generations.md","reason":"DSH adapter generations, matrix union, evidence, and no-fallback contract"}
+{"file":".phronia/spec/cli/backend/platform-integration.md","reason":"Platform registry and capability update checklist"}
+{"file":".phronia/spec/cli/backend/release-process.md","reason":"Three-package lockstep and release manifest constraints"}
+{"file":".phronia/spec/cli/unit-test/conventions.md","reason":"Test layout, assertions, isolation, and regression-test requirements"}

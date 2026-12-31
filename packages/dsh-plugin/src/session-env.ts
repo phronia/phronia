@@ -67,6 +67,8 @@ export function resolveContextId(
 export interface RegisterSessionEnvOptions {
   /** Per-session project gate; absent means "register nothing" (fail closed). */
   gate?: SessionProjectGate;
+  /** Resolve the live session directory; defaults to payload/header metadata. */
+  resolveCwd?: (execution: unknown) => string | null;
 }
 
 export function registerSessionEnv(
@@ -88,7 +90,8 @@ export function registerSessionEnv(
     resolve(execution: unknown): Record<string, string> {
       const sessionId = sessionIdOf(execution);
       if (sessionId === null) return {};
-      if (!gate.isPhroniaSession(sessionId, cwdOf(execution))) return {};
+      const cwd = (options.resolveCwd ?? cwdOf)(execution);
+      if (!gate.isPhroniaSession(sessionId, cwd)) return {};
       const key = resolveContextId(sessionId);
       return key ? { [DSH_CONTEXT_ENV]: key } : {};
     },

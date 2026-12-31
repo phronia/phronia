@@ -522,7 +522,7 @@ function main() {
   if (!version) {
     if (DSH_E2E_REQUIRED) {
       fail(
-        "dsh was not found on PATH and DSH_E2E_REQUIRED=1; install a supported dsh (0.1.x or 0.2.x) or unset DSH_E2E_REQUIRED",
+        "dsh was not found on PATH and DSH_E2E_REQUIRED=1; install a supported dsh (0.1.x, 0.2.x, or 0.4.0-rc.2+ <0.5.0) or unset DSH_E2E_REQUIRED",
       );
     }
     skip("dsh binary is not installed on PATH; no real host to exercise");

@@ -50,7 +50,11 @@ describe("three-package release lockstep", () => {
     const engine = dsh.engines?.dsh;
     expect(engine).toBeDefined();
     const shards = adaptersFor("dsh");
-    expect(shards.map((entry) => entry.id)).toEqual(["dsh@v1", "dsh@v2"]);
+    expect(shards.map((entry) => entry.id)).toEqual([
+      "dsh@v1",
+      "dsh@v2",
+      "dsh@v3",
+    ]);
     const ranges = shards.map((entry) => entry.harnessRange);
     for (const range of ranges) {
       expect(range, "each dsh shard declares a semver range").toBeTruthy();
@@ -64,11 +68,22 @@ describe("three-package release lockstep", () => {
       "0.1.0",
       "0.1.9",
       "0.2.0-rc.1",
+      "0.2.0-alpha.1",
       "0.2.0",
       "0.2.1-alpha.2",
       "0.2.2-rc.5",
       "0.2.9",
       "0.3.0",
+      "0.3.0-rc.1",
+      "0.3.9",
+      "0.4.0-alpha.1",
+      "0.4.0-rc.1",
+      "0.4.0-rc.2",
+      "0.4.0-rc.10",
+      "0.4.0",
+      "0.4.8",
+      "0.5.0",
+      "0.5.0-rc.1",
       "1.0.0",
     ];
     for (const version of versions) {

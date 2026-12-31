@@ -22,7 +22,8 @@
     "12-02-dsh-native-subagent-baseline",
     "12-02-dsh-host-plugin-foundation",
     "12-02-dsh-host-plugin-subagent-wait-commands",
-    "12-02-dsh-version-matrix-and-docs"
+    "12-02-dsh-version-matrix-and-docs",
+    "12-31-dsh-host-plugin-0-4-compat"
   ],
   "parent": null,
   "relatedFiles": [],

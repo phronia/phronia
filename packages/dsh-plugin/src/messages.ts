@@ -215,7 +215,7 @@ export function phroniaMessage(rendered: string): DshMessage {
     id: randomUUID(),
     role: "user",
     content: [{ type: "text", text: rendered }],
-    source: { kind: "phronia", form: "breadcrumb" },
+    source: { kind: "phronia" },
   };
 }
 

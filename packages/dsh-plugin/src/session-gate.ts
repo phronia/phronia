@@ -121,3 +121,39 @@ export function cwdOf(value: unknown): string | null {
     stringValue(header?.cwd)
   );
 }
+
+export interface DshWorkingDirectoryService {
+  get?: (session: unknown) => unknown;
+}
+
+/**
+ * Resolve a live session directory through the optional DSH
+ * `workingDirectory` service. The old payload/header fallback stays for
+ * v1/v2 hosts and for sessions whose projection is not yet available.
+ */
+export function liveCwdOf(host: unknown, value: unknown): string | null {
+  const record = asRecord(host);
+  const agent = asRecord(asRecord(value)?.agent);
+  const session = asRecord(agent?.session) ?? asRecord(asRecord(value)?.session);
+  if (record && session) {
+    let service: unknown;
+    try {
+      service =
+        typeof record.get === "function"
+          ? record.get("workingDirectory")
+          : record.workingDirectory;
+    } catch {
+      service = undefined;
+    }
+    const get = asRecord(service)?.get;
+    if (typeof get === "function") {
+      try {
+        const directory = stringValue(get.call(service, session));
+        if (directory !== null) return directory;
+      } catch {
+        // A disposed or not-yet-initialized service falls back to session data.
+      }
+    }
+  }
+  return cwdOf(value);
+}

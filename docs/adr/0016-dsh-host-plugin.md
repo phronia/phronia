@@ -123,7 +123,7 @@ runtime-evidence overlay.
 - Service methods are invoked on their service to preserve `this`; the wait
   tool declares the host-required `output.render`.
 - Phase 3 hardens and releases the same design:
-  - Both `dsh@v1` and `dsh@v2` replay `session-start`, `user-prompt`,
+  - `dsh@v1`, `dsh@v2`, and `dsh@v3` replay `session-start`, `user-prompt`,
     `subagent-spawn`, and `pre-shell` fixtures under
     `packages/testing/fixtures/contract/`. A version outside the shard ranges
     is `unsupported`; an evidence adapter mismatch is `schema-drift`.
@@ -191,6 +191,29 @@ record them:
   may not produce a child transcript; the E2E version matrix must use the
   host's wait path (`phronia_wait`) rather than assuming the older foreground
   form. This is an E2E scenario follow-up, not a plugin API gap.
+
+## DeepSeek Harness 0.4 compatibility
+
+Installed `0.4.0-rc.2` sources were audited before widening the declaration.
+`dsh@v3` covers `>=0.4.0-rc.2 <0.5.0-0`; 0.3.x and prereleases below rc.2 remain
+unsupported. The core adapter selection and plugin compatibility matrix both
+use prerelease-aware ranges, so the declared engine is the exact union of
+registered shards.
+
+The 0.4 command registry constructs `CommandInvocation` with `rawInput` and
+requires handlers to return `{ kind: "success" | "error", text? }`. The plugin
+keeps legacy command bodies as text and wraps them only for `dsh@v3`; its
+invocation reader accepts `rawInput` as well as the older argument fields.
+Working directory reads prefer the optional `workingDirectory.get(session)`
+service and fall back to payload/header cwd when absent. Compaction detection
+searches `agent.session.deriveMessages()` first, retaining the legacy
+projection service shortcuts when available.
+
+`startActivation`, `subagent/end`, and the native `subagent` tool's
+`allow/deny/ask` admission contract still match the plugin's existing
+structural interfaces. On 0.4 the native tool starts an activation and
+delivers results to the parent; the plugin records its asynchronous background
+mode as supported.
 
 ## Terminal dispatch handle and settlement ledger
 

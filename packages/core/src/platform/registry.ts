@@ -116,13 +116,18 @@ export const ADAPTERS: readonly HarnessAdapter[] = [
   // explicit ranges; a version outside them is `unsupported` (no newest-shard
   // fallback). v1 is the degraded fallback only when the probe is unavailable.
   adapter("dsh", {
-    harnessRange: ">=0.1.0-rc.6 <0.2.0",
+    harnessRange: ">=0.1.0-rc.6 <0.2.0-0",
     fallback: true,
     envelopes: DSH_EVENTS,
   }),
   adapter("dsh", {
     major: 2,
-    harnessRange: ">=0.2.0-rc.1 <0.3.0",
+    harnessRange: ">=0.2.0-rc.1 <0.3.0-0",
+    envelopes: DSH_EVENTS,
+  }),
+  adapter("dsh", {
+    major: 3,
+    harnessRange: ">=0.4.0-rc.2 <0.5.0-0",
     envelopes: DSH_EVENTS,
   }),
 ];

@@ -169,7 +169,7 @@ describe("capability matrix", () => {
   });
 
   it("declares dsh generation overrides without upgrading push behaviour", () => {
-    for (const adapterId of ["dsh@v1", "dsh@v2"] as const) {
+    for (const adapterId of ["dsh@v1", "dsh@v2", "dsh@v3"] as const) {
       const profile = capabilitiesFor("dsh", adapterId);
       expect(profile.behavior.sessionStart.kind).toBe("none");
       expect(profile.behavior.subagentContext.kind).toBe("none");

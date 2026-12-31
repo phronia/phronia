@@ -582,6 +582,18 @@ const ADAPTER_CAPABILITY_OVERRIDES: Record<string, AdapterCapabilityOverride> = 
       notes: "plugin API 0.2.x; run_in_background removed at 0.2.1-alpha.2",
     },
   },
+  "dsh@v3": {
+    behavior: dshBehaviorOverride(),
+    toolNames: {
+      subagent: ["subagent"],
+    },
+    evidence: {
+      verifiedAt: "2026-12-31",
+      verifiedBy: "dsh 0.4.0-rc.2 source audit",
+      notes:
+        "plugin API 0.4.x; activation, structured commands, live workingDirectory; 0.4.0-rc.2+ only",
+    },
+  },
   "opencode@v2": {
     behavior: {
       sessionStart: plugin("session.hook context"),

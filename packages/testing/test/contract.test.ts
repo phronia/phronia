@@ -79,7 +79,7 @@ describe.skipIf(!existsSync(CLI_ENTRY))("contract fixture replay", () => {
 });
 
 describe.skipIf(!existsSync(CLI_ENTRY))("dsh context replay", () => {
-  // Both supported generations replay the same four events. The adapter id in
+  // Every supported generation replays the same four events. The adapter id in
   // `request.json` drives selection and the handshake; the response itself is
   // generation-neutral because the context contract is shared.
   const cases = [
@@ -88,7 +88,7 @@ describe.skipIf(!existsSync(CLI_ENTRY))("dsh context replay", () => {
     "subagent-spawn",
     "pre-shell",
   ] as const;
-  for (const generation of ["v1", "v2"] as const) {
+  for (const generation of ["v1", "v2", "v3"] as const) {
     for (const event of cases) {
       it(
         `replays dsh-${generation}-${event} without shape drift`,

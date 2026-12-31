@@ -39,26 +39,37 @@ export type SubagentBackground = "supported" | "foreground-only" | "unknown";
 export interface DshAdapterShard {
   readonly adapterId: string;
   readonly harnessRange: string;
+  /** Lowest accepted version; keeps prereleases below the verified cut out. */
+  readonly minVersion: string;
   readonly minMinor: number;
   readonly maxMinorExclusive: number;
 }
 
 /**
- * The two supported generations. Phase 1 only emits the two events below, so
- * the shards differ solely by the harness minor range they cover.
+ * Verified generations. Every shard names an explicit lower bound so a
+ * prerelease older than the tested contract cannot inherit a newer shard.
  */
 export const DSH_ADAPTER_SHARDS: readonly DshAdapterShard[] = [
   {
     adapterId: "dsh@v1",
-    harnessRange: ">=0.1.0-rc.6 <0.2.0",
+    harnessRange: ">=0.1.0-rc.6 <0.2.0-0",
+    minVersion: "0.1.0-rc.6",
     minMinor: 1,
     maxMinorExclusive: 2,
   },
   {
     adapterId: "dsh@v2",
-    harnessRange: ">=0.2.0-rc.1 <0.3.0",
+    harnessRange: ">=0.2.0-rc.1 <0.3.0-0",
+    minVersion: "0.2.0-rc.1",
     minMinor: 2,
     maxMinorExclusive: 3,
+  },
+  {
+    adapterId: "dsh@v3",
+    harnessRange: ">=0.4.0-rc.2 <0.5.0-0",
+    minVersion: "0.4.0-rc.2",
+    minMinor: 4,
+    maxMinorExclusive: 5,
   },
 ];
 
@@ -95,7 +106,9 @@ export function adapterIdForHarnessVersion(
   if (parsed?.major !== 0) return null;
   const shard = DSH_ADAPTER_SHARDS.find(
     (entry) =>
-      parsed.minor >= entry.minMinor && parsed.minor < entry.maxMinorExclusive,
+      parsed.minor >= entry.minMinor &&
+      parsed.minor < entry.maxMinorExclusive &&
+      satisfiesLowerBound(parsed, entry.minVersion),
   );
   return shard?.adapterId ?? null;
 }
@@ -122,6 +135,8 @@ export function adapterIdForHarnessVersion(
 export interface BackgroundMatrixRow {
   readonly minMinor: number;
   readonly maxMinorExclusive: number;
+  /** Optional prerelease-aware lower bound for a newly verified range. */
+  readonly minVersion?: string;
   /** First patch in the minor that is foreground-only; absent = whole minor. */
   readonly foregroundFromPatch?: number;
   readonly background: SubagentBackground;
@@ -145,6 +160,12 @@ export const DSH_BACKGROUND_MATRIX: readonly BackgroundMatrixRow[] = [
     foregroundFromPatch: 1,
     background: "foreground-only",
   },
+  {
+    minMinor: 4,
+    maxMinorExclusive: 5,
+    minVersion: "0.4.0-rc.2",
+    background: "supported",
+  },
 ];
 
 /**
@@ -160,6 +181,12 @@ export function subagentBackgroundForVersion(
     if (parsed.minor < entry.minMinor || parsed.minor >= entry.maxMinorExclusive) {
       return false;
     }
+    if (
+      entry.minVersion !== undefined &&
+      !satisfiesLowerBound(parsed, entry.minVersion)
+    ) {
+      return false;
+    }
     if (entry.foregroundFromPatch === undefined) return true;
     // A row either covers the patches before the cutoff (supported) or the
     // cutoff and later (foreground-only); it never claims both.
@@ -168,6 +195,46 @@ export function subagentBackgroundForVersion(
       : parsed.patch >= entry.foregroundFromPatch;
   });
   return row?.background ?? "unknown";
+}
+
+/**
+ * DSH 0.4 command handlers return a structured CommandResult envelope instead
+ * of a bare string. Keep this behind the generation lookup so v1/v2 callers
+ * receive exactly what their command registry expects.
+ */
+export function usesCommandResultEnvelope(
+  version: string | null | undefined,
+): boolean {
+  return adapterIdForHarnessVersion(version) === "dsh@v3";
+}
+
+/** Compare two parsed DSH versions using SemVer prerelease ordering. */
+export function compareDshVersions(a: DshSemver, b: DshSemver): number {
+  for (const key of ["major", "minor", "patch"] as const) {
+    if (a[key] !== b[key]) return a[key] < b[key] ? -1 : 1;
+  }
+  if (a.prerelease === undefined) return b.prerelease === undefined ? 0 : 1;
+  if (b.prerelease === undefined) return -1;
+  const left = a.prerelease.split(".");
+  const right = b.prerelease.split(".");
+  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
+    const l = left[index];
+    const r = right[index];
+    if (l === undefined) return -1;
+    if (r === undefined) return 1;
+    if (l === r) continue;
+    const ln = /^\d+$/.test(l);
+    const rn = /^\d+$/.test(r);
+    if (ln && rn) return Number(l) < Number(r) ? -1 : 1;
+    if (ln !== rn) return ln ? -1 : 1;
+    return l < r ? -1 : 1;
+  }
+  return 0;
+}
+
+function satisfiesLowerBound(version: DshSemver, minimum: string): boolean {
+  const floor = parseDshVersion(minimum);
+  return floor !== null && compareDshVersions(version, floor) >= 0;
 }
 
 let cachedVersion: string | null = null;

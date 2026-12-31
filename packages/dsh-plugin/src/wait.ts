@@ -128,6 +128,8 @@ export interface WaitDeps {
     sessionId: string,
     cwd?: string | null,
   ) => boolean;
+  /** Resolve the live session directory; defaults to payload/header metadata. */
+  resolveCwd?: (execution: unknown) => string | null;
 }
 
 const WAIT_TOOL_NAME = "phronia_wait";
@@ -180,6 +182,7 @@ export function createWaitTool(
   const registerEvent = deps.on ?? host.on;
   const subagents = deps.subagents ?? host.subagents;
   const ledger = deps.ledger;
+  const resolveCwd = deps.resolveCwd ?? cwdOf;
   const pending = new Map<string, () => void>();
 
   const definition: DshToolDefinition = {
@@ -206,7 +209,7 @@ export function createWaitTool(
       if (
         callerSessionId !== null &&
         deps.isPhroniaSession !== undefined &&
-        !deps.isPhroniaSession(callerSessionId, cwdOf(rawContext))
+        !deps.isPhroniaSession(callerSessionId, resolveCwd(rawContext))
       ) {
         return {
           subagentId: "",
@@ -502,6 +505,7 @@ async function catalogLookup(
   const rows = entries.filter(
     (entry) =>
       stringValue(entry.id) !== null &&
+      (entry.kind === undefined || entry.kind === "child") &&
       // Wait resolves direct children only; a deeper id/name is not a valid
       // settlement target for this parent.
       (entry.depth === undefined || entry.depth === 1) &&

@@ -27,7 +27,7 @@ import { diagnoseOnce, type DiagnosticSink } from "./diagnostics.js";
 import type { DshHandshakeMeta } from "./handshake.js";
 import { writeHandshakeFromMeta } from "./handshake.js";
 import { DispatchInjections } from "./injection.js";
-import { cwdOf } from "./session-gate.js";
+import { cwdOf, liveCwdOf } from "./session-gate.js";
 import {
   applyPhroniaMessage,
   hasMarker,
@@ -81,6 +81,8 @@ export interface SubagentDispatchDeps {
   /** Session-gate observer; when present it is the single root authority. */
   observeProjectRoot?: (sessionId: string, cwd: string) => string | null;
   writeEvidence?: (projectRoot: string, meta: DshHandshakeMeta) => void;
+  /** Resolve the live working directory on hosts with workingDirectory. */
+  resolveCwd?: (value: unknown) => string | null;
 }
 
 const DSH_ROLE_RE =
@@ -147,6 +149,26 @@ export function parseActiveTask(
     return value.length > 0 ? value : null;
   }
   return null;
+}
+
+/**
+ * DSH 0.4 wraps the initial task delivered to a child in an attributed relay
+ * message. Remove only that synthetic prefix before deriving role/task facts.
+ */
+export function stripSubagentRelayPrefix(
+  prompt: string | null,
+): string | null {
+  if (prompt === null) return null;
+  let text = prompt;
+  for (let count = 0; count < 4; count += 1) {
+    const next = text.replace(
+      /^Agent [^\r\n]+ sent a message:\s*(?:\r?\n|$)/,
+      "",
+    );
+    if (next === text) break;
+    text = next;
+  }
+  return text;
 }
 
 export function taskRefFromArgs(
@@ -230,7 +252,7 @@ export function createDispatchHandler(
       );
       return next?.();
     }
-    const cwd = cwdOf(payload);
+    const cwd = (deps.resolveCwd ?? ((value: unknown) => liveCwdOf(sink, value)))(payload);
     if (cwd === null) return next?.();
     const projectRoot = findProjectRoot(cwd, config.projectMarkers);
     if (!projectRoot) return next?.();
@@ -306,6 +328,8 @@ export interface ChildFallbackDeps {
   injected?: Set<string>;
   /** Receives the rendered context so the caller can inject the pre-step decision. */
   onRendered?: (rendered: RenderedContext) => void;
+  /** Resolve the live working directory on hosts with workingDirectory. */
+  resolveCwd?: (value: unknown) => string | null;
 }
 
 /**
@@ -331,8 +355,9 @@ export async function injectChildFallback(
   const step = numberValue(record.step);
   if (step !== null && step > 1) return false;
 
-  const prompt =
-    latestUserText(record.messages) ?? stringValue(record.prompt) ?? null;
+  const prompt = stripSubagentRelayPrefix(
+    latestUserText(record.messages) ?? stringValue(record.prompt) ?? null,
+  );
   const role = roleFromText(prompt) ?? roleFromArgs(argsFromPayload(record));
   if (!role) return false;
   const taskRef = parseActiveTask(prompt);
@@ -352,7 +377,7 @@ export async function injectChildFallback(
   }
 
   if (!recordPlan) {
-    const sessionCwd = cwdOf(record);
+    const sessionCwd = (deps.resolveCwd ?? cwdOf)(record);
     const cwd = sessionCwd ?? cwdFromPayload(record);
     const projectRoot =
       deps.observeProjectRoot === undefined

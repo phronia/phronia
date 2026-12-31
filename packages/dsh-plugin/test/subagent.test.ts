@@ -452,4 +452,143 @@ describe("child-side fallback", () => {
     expect(injected).toBe(false);
     expect(runContext).not.toHaveBeenCalled();
   });
+
+  it("recognizes a 0.4 child from the session header and forwards its parent", async () => {
+    const calls: ContextBridgeOptions[] = [];
+    const runContext = vi.fn(async (options: ContextBridgeOptions) => {
+      calls.push(options);
+      return accept("child context");
+    });
+    const payload = {
+      agent: {
+        id: "child",
+        session: {
+          header: {
+            id: "child",
+            cwd: root,
+            origin: "subagent",
+            parentSession: "parent",
+            delegationDepth: 1,
+          },
+        },
+      },
+      messages: [
+        {
+          id: "prompt-1",
+          role: "user",
+          content: [
+            { type: "text", text: "Agent lead sent a message: " },
+            {
+              type: "text",
+              text: "Active task: .phronia/tasks/x\nYou are phronia-agent-implement.",
+            },
+          ],
+          source: { kind: "user" },
+        },
+      ],
+      turn: 1,
+      step: 1,
+    };
+    const injected = await injectChildFallback(
+      payload,
+      { logger: { warn: vi.fn() } },
+      config,
+      handshake,
+      {
+        runContext: runContext as unknown as typeof import("../src/context-bridge.js").runContextBridge,
+        env: {},
+        registry: new DispatchInjections(),
+      },
+    );
+    expect(injected).toBe(true);
+    expect(calls[0]).toMatchObject({
+      event: "subagent-spawn",
+      sessionId: "child",
+      parentSessionId: "parent",
+      agentType: "implement",
+      taskRef: ".phronia/tasks/x",
+    });
+  });
+
+  it("reuses the admission plan when the 0.4 child prompt carries relay attribution", async () => {
+    const registry = new DispatchInjections();
+    registry.record("check", ".phronia/tasks/x", accept("cached child context").response);
+    const childRun = vi.fn(async () => accept("should not be called"));
+    const payload = {
+      agent: {
+        id: "child",
+        session: {
+          header: {
+            id: "child",
+            cwd: root,
+            origin: "subagent",
+            parentSession: "parent",
+            delegationDepth: 1,
+          },
+        },
+      },
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "Agent lead sent a message: " },
+            {
+              type: "text",
+              text: "Active task: .phronia/tasks/x\nYou are phronia-agent-check. Review it.",
+            },
+          ],
+        },
+      ],
+      step: 1,
+    };
+    const injected = await injectChildFallback(
+      payload,
+      { logger: { warn: vi.fn() } },
+      config,
+      handshake,
+      {
+        runContext: childRun as unknown as typeof import("../src/context-bridge.js").runContextBridge,
+        env: {},
+        registry,
+      },
+    );
+    expect(injected).toBe(true);
+    expect(childRun).not.toHaveBeenCalled();
+    expect(JSON.stringify(payload.messages[0])).toContain(
+      "cached child context",
+    );
+  });
+
+  it("does not classify 0.4 side or rewind sessions as subagents", async () => {
+    for (const origin of ["side", "rewind"] as const) {
+      const runContext = vi.fn(async () => accept("unused"));
+      const injected = await injectChildFallback(
+        {
+          agent: {
+            session: {
+              header: {
+                id: `${origin}-child`,
+                cwd: root,
+                origin,
+                parentSession: "parent",
+              },
+            },
+          },
+          messages: [
+            { role: "user", content: "phronia-agent-implement" },
+          ],
+          step: 1,
+        },
+        { logger: { warn: vi.fn() } },
+        config,
+        handshake,
+        {
+          runContext: runContext as unknown as typeof import("../src/context-bridge.js").runContextBridge,
+          env: {},
+        },
+      );
+      expect(injected, origin).toBe(false);
+      expect(runContext).not.toHaveBeenCalled();
+    }
+  });
 });

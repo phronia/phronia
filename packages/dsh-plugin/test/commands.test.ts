@@ -6,6 +6,7 @@ import {
   COMMAND_NAMES,
   createCommandDefinitions,
   registerCommands,
+  type DshCommandDefinition,
   type CommandRunner,
 } from "../src/commands.js";
 import { resolveConfig } from "../src/config.js";
@@ -186,5 +187,99 @@ describe("dsh commands", () => {
     } finally {
       fs.rmSync(bare, { recursive: true, force: true });
     }
+  });
+
+  it("reads rawInput and returns a CommandResult envelope on 0.4", async () => {
+    const { run, calls } = fakeRunner();
+    const registered: DshCommandDefinition[] = [];
+    const host = {
+      commands: {
+        register(definition: DshCommandDefinition) {
+          registered.push(definition);
+          return vi.fn();
+        },
+      },
+      logger: { warn: vi.fn() },
+    };
+    registerCommands(host, resolveConfig(undefined), {
+      run,
+      env: {},
+      commandResultEnvelope: true,
+    });
+    const status = registered.find((def) => def.name === COMMAND_NAMES.status);
+    const result = await status?.handler({
+      commandId: "cmd-1",
+      rawInput: " unexpected",
+      attachments: [],
+      agent: { session: { header: { id: "abc", cwd: root } } },
+    });
+    expect(result).toMatchObject({ kind: "success" });
+    expect(typeof result === "object" ? result.text : result).toContain(
+      "takes no arguments",
+    );
+    expect(calls).toHaveLength(0);
+  });
+
+  it("uses the live working directory for command execution on 0.4", async () => {
+    const { run, calls } = fakeRunner();
+    const registered: DshCommandDefinition[] = [];
+    const session = { header: { id: "abc", cwd: "/stale/header" } };
+    const host = {
+      commands: {
+        register(definition: DshCommandDefinition) {
+          registered.push(definition);
+          return vi.fn();
+        },
+      },
+      logger: { warn: vi.fn() },
+      get: (name: string) =>
+        name === "workingDirectory"
+          ? { get: (candidate: unknown) => (candidate === session ? root : null) }
+          : undefined,
+    };
+    registerCommands(host, resolveConfig(undefined), {
+      run,
+      env: {},
+      commandResultEnvelope: true,
+    });
+    const status = registered.find((def) => def.name === COMMAND_NAMES.status);
+    const result = await status?.handler({
+      commandId: "cmd-2",
+      rawInput: "",
+      attachments: [],
+      agent: { session },
+    });
+    expect(result).toMatchObject({ kind: "success" });
+    expect(calls[0]?.options.cwd).toBe(root);
+  });
+
+  it("uses the invocation shape when the 0.4 version probe is unavailable", async () => {
+    const { run, calls } = fakeRunner();
+    const registered: DshCommandDefinition[] = [];
+    const host = {
+      commands: {
+        register(definition: DshCommandDefinition) {
+          registered.push(definition);
+          return vi.fn();
+        },
+      },
+      logger: { warn: vi.fn() },
+    };
+    registerCommands(host, resolveConfig(undefined), { run, env: {} });
+    const status = registered.find((def) => def.name === COMMAND_NAMES.status);
+    const structured = await status?.handler({
+      commandId: "cmd-unknown",
+      rawInput: " unexpected",
+      attachments: [],
+      agent: { session: { header: { id: "abc", cwd: root } } },
+    });
+    expect(structured).toMatchObject({ kind: "success" });
+    expect(calls).toHaveLength(0);
+    const legacy = await status?.handler({
+      session_id: "abc",
+      cwd: root,
+      args: ["unexpected"],
+    });
+    expect(legacy).toContain("takes no arguments");
   });
 });

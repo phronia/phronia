@@ -5,7 +5,7 @@ import {
   registerSessionEnv,
   resolveContextId,
 } from "../src/session-env.js";
-import { SessionProjectGate } from "../src/session-gate.js";
+import { SessionProjectGate, liveCwdOf } from "../src/session-gate.js";
 
 function gate(root: string | null): SessionProjectGate {
   return new SessionProjectGate({
@@ -99,6 +99,35 @@ describe("shell identity", () => {
       spec.resolve({ agent: { session: { header: { id: "abc" } } } }),
     ).toEqual({ [DSH_CONTEXT_ENV]: "dsh_abc" });
     expect(findRoot).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses the 0.4 live working directory instead of a stale header cwd", () => {
+    const findRoot = vi.fn((cwd: string) =>
+      cwd === "/project/live" ? "/project" : null,
+    );
+    const gate = new SessionProjectGate({
+      projectMarkers: [".phronia"],
+      findRoot,
+    });
+    const register = vi.fn(() => vi.fn());
+    const ctx = {
+      shellEnv: { register },
+      get: (name: string) =>
+        name === "workingDirectory" ? { get: () => "/project/live" } : undefined,
+    };
+    registerSessionEnv(ctx, {
+      gate,
+      resolveCwd: (execution) => liveCwdOf(ctx, execution),
+    });
+    const spec = register.mock.calls[0][0] as {
+      resolve: (execution: unknown) => Record<string, string>;
+    };
+    expect(
+      spec.resolve({
+        agent: { session: { header: { id: "abc", cwd: "/outside" } } },
+      }),
+    ).toEqual({ [DSH_CONTEXT_ENV]: "dsh_abc" });
+    expect(findRoot).toHaveBeenCalledWith("/project/live", [".phronia"]);
   });
 
   it("does nothing when shellEnv is absent", () => {

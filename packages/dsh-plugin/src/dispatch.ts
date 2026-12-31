@@ -119,6 +119,8 @@ export interface DispatchDeps {
   /** Session-gate observer; when present it is the single root authority. */
   observeProjectRoot?: (sessionId: string, cwd: string) => string | null;
   writeEvidence?: (projectRoot: string, meta: DshHandshakeMeta) => void;
+  /** Resolve the live working directory on hosts with workingDirectory. */
+  resolveCwd?: (execution: unknown) => string | null;
 }
 
 const DISPATCH_TOOL_NAME = "phronia_dispatch";
@@ -239,7 +241,7 @@ export function createDispatchTool(
             "phronia_dispatch requires the calling agent's session id; use the native subagent tool",
         } satisfies DispatchToolResult;
       }
-      const cwd = cwdOf(rawExec);
+      const cwd = (deps.resolveCwd ?? cwdOf)(rawExec);
       if (cwd === null) {
         return {
           state: "unavailable",

@@ -59,6 +59,7 @@ export function parentSessionIdFromPayload(
     stringValue(agent?.parentSessionId) ??
     stringValue(session?.parentSessionId) ??
     stringValue(header?.parentSessionId) ??
+    stringValue(header?.parentSession) ??
     stringValue(parentHeader?.id) ??
     stringValue(parentSession?.id) ??
     stringValue(parent?.id)
@@ -96,6 +97,11 @@ export function isAbortSignal(value: unknown): value is AbortSignal {
 
 export function isSubagentPayload(payload: Record<string, unknown>): boolean {
   const agent = asRecord(payload.agent);
+  const header = asRecord(asRecord(agent?.session)?.header);
+  // DSH 0.4 classifies a child by the immutable session origin. A side or
+  // rewind child also carries parentSession and must stay on the main path.
+  const origin = stringValue(header?.origin);
+  if (origin !== null) return origin === "subagent";
   const kind = stringValue(agent?.type) ?? stringValue(agent?.kind);
   const parentSessionId = parentSessionIdFromPayload(payload);
   const parent = stringValue(agent?.parent) ?? asRecord(payload.parent);
