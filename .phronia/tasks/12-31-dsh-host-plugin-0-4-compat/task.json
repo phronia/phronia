@@ -15,12 +15,24 @@
   "branch": null,
   "base_branch": "main",
   "worktree_path": null,
-  "commit": null,
+  "commit": "358517ee9f49cf9116d98163e34e7dc31776f5e9",
   "pr_url": null,
   "subtasks": [],
   "children": [],
   "parent": "12-02-dsh-parity",
   "relatedFiles": [],
   "notes": "",
-  "meta": {}
+  "meta": {
+    "integration": {
+      "mode": "local",
+      "outcome": "landed",
+      "base_sha": "358517ee9f49cf9116d98163e34e7dc31776f5e9",
+      "commit": "358517ee9f49cf9116d98163e34e7dc31776f5e9",
+      "pr_url": null,
+      "verified": true,
+      "last_error": null,
+      "log_ref": ".phronia/.runtime/integration-logs/dsh-host-plugin-0-4-compat-2026-12-31T03-43-28-204Z.log",
+      "updated_at": "2026-12-31T03:43:33.022Z"
+    }
+  }
 }
