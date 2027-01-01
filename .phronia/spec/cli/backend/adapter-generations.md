@@ -208,6 +208,11 @@ and unmanaged on v2.
   independently: pre-step injection, child first-step injection,
   `phronia_dispatch`, `phronia_wait`, `/phronia-*` commands, evidence writes,
   and `DSH_PHRONIA_CONTEXT_ID`.
+- `agent/pre-step` payloads are read-only input across the Cordis waterfall.
+  A plugin never writes `payload.messages` or calls `payload.inbox`;
+  model-visible context is delivered only through the returned `enter`
+  decision's `messages` array, with every injected message identified by `id`
+  and `source.kind` (for `@phronia/dsh`, `phroniaMessage()`).
 - Outside a `.phronia` project the observable contract is: no session/per-turn
   injection and no evidence file; no `DSH_PHRONIA_CONTEXT_ID` in managed
   shells; dispatch and wait return a structured "no .phronia project root"
