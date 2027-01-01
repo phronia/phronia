@@ -15,12 +15,24 @@
   "branch": "phronia/dsh-pre-step-payload-contract",
   "base_branch": "main",
   "worktree_path": null,
-  "commit": null,
+  "commit": "2ac5a9068897adadb83d820be89957a60a0f9876",
   "pr_url": null,
   "subtasks": [],
   "children": [],
   "parent": null,
   "relatedFiles": [],
   "notes": "Manual verification: `pnpm verify` passed (core, cli, dsh, testing; 162 dsh tests). `phronia task integrate` records the landing with `--no-verify` because its verification subprocess leaks GIT_* variables into task.py regression fixtures (known tooling issue).",
-  "meta": {}
+  "meta": {
+    "integration": {
+      "mode": "local",
+      "outcome": "landed",
+      "base_sha": "2ac5a9068897adadb83d820be89957a60a0f9876",
+      "commit": "2ac5a9068897adadb83d820be89957a60a0f9876",
+      "pr_url": null,
+      "verified": false,
+      "last_error": null,
+      "log_ref": ".phronia/.runtime/integration-logs/dsh-pre-step-payload-contract-2027-01-01T16-24-28-525Z.log",
+      "updated_at": "2027-01-01T16:24:28.595Z"
+    }
+  }
 }
