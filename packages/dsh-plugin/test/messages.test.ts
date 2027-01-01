@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  applyPhroniaMessage,
   digestContextResponse,
+  injectPhroniaDecision,
   isPhroniaMessage,
   latestUserText,
+  phroniaMessage,
   promptHasSkipKeyword,
   renderContextResponse,
   stripPhroniaMessages,
@@ -84,66 +85,86 @@ describe("context rendering", () => {
   });
 });
 
-describe("message insertion", () => {
-  it("prepends on the first step and keeps one breadcrumb", () => {
-    const payload = {
-      messages: [{ role: "user", content: "first" }],
-    };
-    applyPhroniaMessage(payload, "<system-reminder>one</system-reminder>", {
-      first: true,
-    });
-    expect(payload.messages).toHaveLength(2);
-    expect(payload.messages[0]).toEqual({
+describe("message construction and decision injection", () => {
+  it("builds an identified user message with a phronia source", () => {
+    const message = phroniaMessage("<system-reminder>one</system-reminder>");
+    expect(message.id).toEqual(expect.any(String));
+    expect(message.id.length).toBeGreaterThan(0);
+    expect(message.role).toBe("user");
+    expect(message.content).toEqual([
+      { type: "text", text: "<system-reminder>one</system-reminder>" },
+    ]);
+    expect(message.source).toEqual({ kind: "phronia" });
+    expect(phroniaMessage("other").id).not.toBe(message.id);
+  });
+
+  it("prepends on the first step without mutating the input decision", () => {
+    const originalMessages = [
+      { id: "u1", role: "user", content: "first", source: { kind: "user" } },
+    ];
+    const decision = { kind: "enter", messages: originalMessages };
+    const injected = injectPhroniaDecision(
+      decision,
+      "<system-reminder>one</system-reminder>",
+      { first: true },
+    ) as { kind: string; messages: Record<string, unknown>[] };
+    expect(injected).not.toBe(decision);
+    expect(injected.kind).toBe("enter");
+    expect(injected.messages).toHaveLength(2);
+    expect(decision.messages).toBe(originalMessages);
+    expect(originalMessages).toHaveLength(1);
+    expect(injected.messages[0]).toMatchObject({
       role: "user",
-      content: "<system-reminder>one</system-reminder>",
+      source: { kind: "phronia" },
     });
+    expect(injected.messages[0].id).toEqual(expect.any(String));
+    expect(JSON.stringify(injected.messages[0].content)).toContain("one");
+    expect(injected.messages[1]).toBe(originalMessages[0]);
   });
 
   it("strips a prior breadcrumb and appends on later steps", () => {
-    const payload = {
-      messages: [
-        { role: "user", content: '<system-reminder source="phronia">old</system-reminder>' },
-        { role: "user", content: "work" },
-      ],
-    };
-    applyPhroniaMessage(payload, "<system-reminder>new</system-reminder>", {
-      first: false,
-    });
-    expect(payload.messages).toHaveLength(2);
-    expect(payload.messages[1]).toEqual({
+    const prior = {
+      id: "p1",
       role: "user",
-      content: "<system-reminder>new</system-reminder>",
+      content: '<system-reminder source="phronia">old</system-reminder>',
+      source: { kind: "phronia" },
+    };
+    const real = {
+      id: "u1",
+      role: "user",
+      content: "work",
+      source: { kind: "user" },
+    };
+    const originalMessages = [prior, real];
+    const decision = { kind: "enter", messages: originalMessages };
+    const injected = injectPhroniaDecision(
+      decision,
+      "<system-reminder>new</system-reminder>",
+      { first: false },
+    ) as { messages: Record<string, unknown>[] };
+    expect(injected.messages).toHaveLength(2);
+    expect(injected.messages[0]).toBe(real);
+    expect(injected.messages[1]).toMatchObject({
+      role: "user",
+      source: { kind: "phronia" },
     });
+    expect(JSON.stringify(injected.messages[1].content)).toContain("new");
+    expect(decision.messages).toBe(originalMessages);
+    expect(originalMessages).toHaveLength(2);
   });
 
-  it("uses the inbox prepend/replace API when available", () => {
-    const prepended: unknown[] = [];
-    const replaced: unknown[] = [];
-    const first = {
-      messages: [],
-      inbox: {
-        prepend: (message: unknown) => prepended.push(message),
-      },
-    };
-    applyPhroniaMessage(first, "<system-reminder>one</system-reminder>", {
-      first: true,
-    });
-    expect(prepended).toHaveLength(1);
-    expect(first.messages).toHaveLength(0);
-
-    const later = {
-      messages: [],
-      inbox: {
-        replace: (match: (message: unknown) => boolean, message: unknown) => {
-          expect(match).toBe(isPhroniaMessage);
-          replaced.push(message);
-        },
-      },
-    };
-    applyPhroniaMessage(later, "<system-reminder>two</system-reminder>", {
-      first: false,
-    });
-    expect(replaced).toHaveLength(1);
+  it("leaves non-enter, malformed, and empty renderings untouched", () => {
+    const reject = { kind: "reject", reason: "no" };
+    expect(injectPhroniaDecision(reject, "context", { first: true })).toBe(
+      reject,
+    );
+    expect(injectPhroniaDecision(undefined, "context", { first: true })).toBeUndefined();
+    const malformed = { kind: "enter" };
+    expect(injectPhroniaDecision(malformed, "context", { first: true })).toBe(
+      malformed,
+    );
+    const empty = { kind: "enter", messages: [] };
+    expect(injectPhroniaDecision(empty, "", { first: true })).toBe(empty);
   });
 
   it("detects and strips phronia messages from string and array content", () => {

@@ -67,14 +67,10 @@ import {
   withHostCapabilityLine,
 } from "./injection.js";
 import {
-  applyPhroniaMessage,
   injectPhroniaDecision,
   latestUserText,
   promptHasSkipKeyword,
   renderContextResponse,
-  type DshInbox,
-  type DshStepPayload,
-  type RenderedContext,
 } from "./messages.js";
 import { SettlementLedger } from "./ledger.js";
 import {
@@ -94,7 +90,7 @@ import {
 import { SessionProjectGate, liveCwdOf } from "./session-gate.js";
 import {
   createDispatchHandler,
-  injectChildFallback,
+  resolveChildContext,
   type DshPreToolHandler,
 } from "./subagent.js";
 import type { DshEventHandler, DshToolsService } from "./tools.js";
@@ -448,23 +444,24 @@ export function createPreStepHandler(
     if (isSubagentPayload(payload)) {
       const childCwd = liveCwdOf(ctx, payload);
       if (childCwd !== null) sessionGate.observe(sessionId, childCwd);
-      const childRender: { value: RenderedContext | null } = { value: null };
-      await injectChildFallback(payload, ctx, config, handshake, {
-        runContext: runBridge,
-        env,
-        registry,
-        observeProjectRoot: (childSessionId, childCwd) =>
-          sessionGate.observe(childSessionId, childCwd),
-        writeEvidence: (root) => writeEvidence(root),
-        seen: childSeen,
-        injected: childInjected,
-        onRendered: (rendered) => {
-          childRender.value = rendered;
+      const rendered = await resolveChildContext(
+        payload,
+        ctx,
+        config,
+        handshake,
+        {
+          runContext: runBridge,
+          env,
+          registry,
+          observeProjectRoot: (childSessionId, childCwd) =>
+            sessionGate.observe(childSessionId, childCwd),
+          writeEvidence: (root) => writeEvidence(root),
+          seen: childSeen,
+          injected: childInjected,
+          resolveCwd: (value) => liveCwdOf(ctx, value),
         },
-        resolveCwd: (value) => liveCwdOf(ctx, value),
-      });
+      );
       const decision = await next?.();
-      const rendered = childRender.value;
       return rendered
         ? injectPhroniaDecision(decision, rendered.rendered, { first: true })
         : decision;
@@ -546,7 +543,8 @@ export function createPreStepHandler(
       return next?.();
     }
 
-    applyPhroniaMessage(payload as DshStepPayload, rendered.rendered, { first });
+    // The event payload is read-only; deliver the rendered context through
+    // the pre-step decision's messages array.
     state.lastDigest = rendered.digest;
     state.lastMarker = rendered.marker;
     state.injectedOnce = true;
@@ -666,7 +664,6 @@ function hostPackageVersion(
 
 export type {
   ContextBridgeResult,
-  DshInbox,
   DshPluginConfig,
   DshPreToolHandler,
 };

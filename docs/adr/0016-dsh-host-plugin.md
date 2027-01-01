@@ -215,6 +215,39 @@ structural interfaces. On 0.4 the native tool starts an activation and
 delivers results to the parent; the plugin records its asynchronous background
 mode as supported.
 
+## `agent/pre-step` payload is read-only
+
+`agent/pre-step` is a Cordis waterfall over a shared event payload. A plugin
+must treat that payload as read-only input: model-visible input is delivered
+only through the returned `enter` decision's `messages` array, and every
+injected message must be a complete identified `UserMessage`.
+
+The 2612.31.1 plugin violated this by calling `applyPhroniaMessage()` before
+`next()`, which built `{ role: "user", content }` and wrote it into
+`payload.messages` (or the `payload.inbox` API). That object has no `id` and
+no `source`. In the desktop and web standard presets, `dsh-tool-skill` and
+`dsh-agent-instructions` run downstream of the profile-level plugin and read
+`message.source.kind` on every message, so the bare object caused
+`TypeError: Cannot read properties of undefined (reading 'kind')` and failed
+the turn before any model request. Headless profiles registered those listeners
+earlier; they captured the original `payload.messages` array, which
+`applyPhroniaMessage` replaced rather than mutated, masking the bug.
+
+Invariants now enforced by the plugin and its tests:
+
+- The plugin never writes the event payload (`messages`, `inbox`, or any other
+  field). Payload mutation is also ignored by the host for delivery.
+- Phronia context is injected only through `injectPhroniaDecision()` into the
+  decision `messages`, for both the main session and subagent first steps.
+- `phroniaMessage()` is the sole constructor for injected messages; each has
+  `id: randomUUID()`, `role: "user"`, content blocks, and
+  `source: { kind: "phronia" }`.
+- Child context resolution returns rendered context to the pre-step adapter;
+  it never constructs host messages or mutates the payload.
+- Tests deep-freeze the payload through the pre-step handler and run a strict
+  downstream listener that reads `message.source.kind` for every message; the
+  frozen write and the source read both fail if payload mutation returns.
+
 ## Terminal dispatch handle and settlement ledger
 
 The 2612.2.3 acceptance proved context/admission/child-context but exposed a

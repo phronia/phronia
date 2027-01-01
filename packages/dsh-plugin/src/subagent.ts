@@ -1,5 +1,5 @@
 /**
- * Sub-agent dispatch and child context push.
+ * Child context planning for sub-agent dispatch.
  *
  * dsh forbids rewriting tool arguments, and `tools/pre-execute` is
  * admission-only (`allow` / `deny` / `cancel` / `ask`). The dispatch path
@@ -10,10 +10,12 @@
  * 3. caches the evaluated plan so the child's own `agent/pre-step` can push
  *    the context without a second bridge call.
  *
- * The child's first `agent/pre-step` is the primary context path. A
- * `set-prompt` / `prepend-prompt` mutation is injected as context (never
- * claimed as prompt rewriting). The role-skill pull prelude remains the
- * no-plugin fallback.
+ * The child's first `agent/pre-step` is the primary context path.
+ * `resolveChildContext()` decides and returns the rendered context; the
+ * pre-step adapter delivers it through the host `PreStepDecision.messages`
+ * array and never mutates the event payload. A `set-prompt` /
+ * `prepend-prompt` mutation is injected as context (never claimed as prompt
+ * rewriting). The role-skill pull prelude remains the no-plugin fallback.
  */
 
 import type {
@@ -29,14 +31,12 @@ import { writeHandshakeFromMeta } from "./handshake.js";
 import { DispatchInjections } from "./injection.js";
 import { cwdOf, liveCwdOf } from "./session-gate.js";
 import {
-  applyPhroniaMessage,
   hasMarker,
   hasPhroniaMarker,
   latestUserText,
   renderContextResponse,
   type DshContextMutation,
   type DshContextResponse,
-  type DshStepPayload,
   type RenderedContext,
 } from "./messages.js";
 import {
@@ -313,7 +313,7 @@ export function createDispatchHandler(
   };
 }
 
-export interface ChildFallbackDeps {
+export interface ChildContextDeps {
   runContext?: (
     options: ContextBridgeOptions,
     deps?: { env?: NodeJS.ProcessEnv },
@@ -326,40 +326,43 @@ export interface ChildFallbackDeps {
   seen?: Set<string>;
   /** Per-child-session dedupe for hosts that rebuild the message list. */
   injected?: Set<string>;
-  /** Receives the rendered context so the caller can inject the pre-step decision. */
-  onRendered?: (rendered: RenderedContext) => void;
   /** Resolve the live working directory on hosts with workingDirectory. */
   resolveCwd?: (value: unknown) => string | null;
 }
 
 /**
- * Push child-side context at the subagent's first `agent/pre-step`.
+ * Resolve the rendered child-side context for the subagent's first
+ * `agent/pre-step`.
  *
- * This is the primary delivery path, not a fallback: `tools/pre-execute` is
+ * This is the primary delivery plan, not a fallback: `tools/pre-execute` is
  * admission-only in dsh. When the dispatch hook already evaluated the plan,
  * the cached response is reused; otherwise the plan is evaluated here. The
  * role-skill pull prelude remains the no-plugin fallback.
+ *
+ * Returns `null` when nothing should be injected. The caller delivers the
+ * returned rendering through the pre-step decision; this function treats the
+ * event payload as read-only.
  */
-export async function injectChildFallback(
+export async function resolveChildContext(
   payload: unknown,
   sink: DiagnosticSink,
   config: ResolvedDshPluginConfig,
   handshake: DshHandshakeMeta,
-  deps: ChildFallbackDeps = {},
-): Promise<boolean> {
+  deps: ChildContextDeps = {},
+): Promise<RenderedContext | null> {
   const record = asRecord(payload);
-  if (!record || !isSubagentPayload(record)) return false;
+  if (!record || !isSubagentPayload(record)) return null;
 
   const sessionId = sessionIdFromPayload(record);
-  if (!sessionId) return false;
+  if (!sessionId) return null;
   const step = numberValue(record.step);
-  if (step !== null && step > 1) return false;
+  if (step !== null && step > 1) return null;
 
   const prompt = stripSubagentRelayPrefix(
     latestUserText(record.messages) ?? stringValue(record.prompt) ?? null,
   );
   const role = roleFromText(prompt) ?? roleFromArgs(argsFromPayload(record));
-  if (!role) return false;
+  if (!role) return null;
   const taskRef = parseActiveTask(prompt);
   const registry = deps.registry ?? new DispatchInjections();
   const injected = deps.injected ?? new Set<string>();
@@ -367,13 +370,13 @@ export async function injectChildFallback(
   const seen = deps.seen ?? new Set<string>();
 
   if (injected.has(injectionKey) || hasPhroniaMarker(record.messages)) {
-    return false;
+    return null;
   }
 
   let recordPlan = registry.get(role, taskRef);
   if (recordPlan && hasMarker(record.messages, recordPlan.marker)) {
     injected.add(injectionKey);
-    return false;
+    return null;
   }
 
   if (!recordPlan) {
@@ -385,7 +388,7 @@ export async function injectChildFallback(
         : sessionCwd === null
           ? null
           : deps.observeProjectRoot(sessionId, sessionCwd);
-    if (!projectRoot) return false;
+    if (!projectRoot) return null;
 
     const runBridge = deps.runContext ?? runContextBridge;
     const env = deps.env ?? process.env;
@@ -421,7 +424,7 @@ export async function injectChildFallback(
           `${result.diagnostic} (child context)`,
         );
       }
-      return false;
+      return null;
     }
 
     try {
@@ -440,17 +443,17 @@ export async function injectChildFallback(
         "child-deny",
         "child context received a deny after the child was created; admission belongs on the dispatch hook",
       );
-      return false;
+      return null;
     }
 
     recordPlan = registry.record(role, taskRef, result.response);
   }
 
   const rendered = renderContextResponse(recordPlan.response, config.maxBytes);
-  if (rendered.rendered.length === 0) return false;
+  if (rendered.rendered.length === 0) return null;
   if (hasMarker(record.messages, rendered.marker)) {
     injected.add(injectionKey);
-    return false;
+    return null;
   }
 
   const downgraded = (recordPlan.response.mutations ?? []).some(
@@ -466,12 +469,8 @@ export async function injectChildFallback(
     );
   }
 
-  deps.onRendered?.(rendered);
-  applyPhroniaMessage(record as DshStepPayload, rendered.rendered, {
-    first: true,
-  });
   injected.add(injectionKey);
-  return true;
+  return rendered;
 }
 
 export type { DshEventHandler };

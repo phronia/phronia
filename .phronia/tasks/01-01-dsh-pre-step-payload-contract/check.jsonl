@@ -1,0 +1,4 @@
+{"file": ".phronia/spec/cli/backend/platform-integration.md", "reason": "Verify dsh injection/child-context contract remains documented and matched"}
+{"file": ".phronia/spec/cli/backend/adapter-generations.md", "reason": "Verify host-plugin activation and generation behavior are unaffected"}
+{"file": ".phronia/spec/cli/unit-test/conventions.md", "reason": "Verify regression test coverage and test isolation"}
+{"file": "docs/adr/0016-dsh-host-plugin.md", "reason": "Verify payload/decision invariant is documented"}

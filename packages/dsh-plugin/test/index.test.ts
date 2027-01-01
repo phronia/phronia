@@ -104,6 +104,48 @@ function fakeContext(overrides: Partial<DshPluginContext> = {}): FakeContext {
   return { ctx, handlers, shellSpecs, disposers, disposeCallbacks, logger };
 }
 
+function deepFreeze<T>(value: T): T {
+  if (value !== null && typeof value === "object") {
+    for (const key of Object.keys(value as object)) {
+      deepFreeze((value as Record<string, unknown>)[key]);
+    }
+    Object.freeze(value);
+  }
+  return value;
+}
+
+function assertUserMessages(messages: unknown[]): void {
+  for (const raw of messages) {
+    const message = raw as Record<string, unknown>;
+    expect(typeof message.id).toBe("string");
+    expect((message.id as string).length).toBeGreaterThan(0);
+    expect(message.role).toBe("user");
+    const source = message.source as { kind?: unknown } | undefined;
+    expect(source).toBeDefined();
+    expect(typeof source?.kind).toBe("string");
+  }
+}
+
+/**
+ * Mirrors the standard-preset listeners (dsh-tool-skill and
+ * dsh-agent-instructions) that read `message.source.kind` on every payload
+ * message before returning the enter decision.
+ */
+function strictNext(payload: { messages?: unknown[] }) {
+  return () => {
+    for (const raw of payload.messages ?? []) {
+      const source = (raw as { source?: { kind?: unknown } }).source;
+      const kind = (source as { kind?: unknown }).kind;
+      expect(typeof kind).toBe("string");
+    }
+    return { kind: "enter", messages: payload.messages ?? [] };
+  };
+}
+
+function enterNext(payload: { messages?: unknown[] }) {
+  return () => ({ kind: "enter", messages: payload.messages ?? [] });
+}
+
 describe("dsh plugin lifecycle", () => {
   let root: string;
 
@@ -198,21 +240,35 @@ describe("dsh plugin lifecycle", () => {
       step: 1,
     };
 
-    await handler(payload, () => "next");
+    const first = (await handler(payload, enterNext(payload))) as {
+      kind: string;
+      messages: unknown[];
+    };
     expect(calls[0].event).toBe("session-start");
-    expect(payload.messages).toHaveLength(1);
+    expect(payload.messages).toHaveLength(0);
+    expect(first.messages).toHaveLength(1);
+    expect(JSON.stringify(first.messages[0])).toContain("breadcrumb");
     expect(fs.existsSync(hostEvidencePath(root))).toBe(true);
 
-    await handler({ ...payload, step: 2 }, () => "next");
+    const step2 = { ...payload, step: 2 };
+    const second = (await handler(step2, enterNext(step2))) as {
+      kind: string;
+      messages: unknown[];
+    };
     expect(calls[1].event).toBe("user-prompt");
-    expect(payload.messages).toHaveLength(1);
+    expect(payload.messages).toHaveLength(0);
+    expect(JSON.stringify(second)).not.toContain("breadcrumb");
 
     text = "changed";
     const changed = { ...payload, step: 3, messages: [] as unknown[] };
-    await handler(changed, () => "next");
+    const third = (await handler(changed, enterNext(changed))) as {
+      kind: string;
+      messages: unknown[];
+    };
     expect(calls[2].event).toBe("user-prompt");
-    expect(changed.messages).toHaveLength(1);
-    expect(JSON.stringify(changed.messages[0])).toContain("changed");
+    expect(changed.messages).toHaveLength(0);
+    expect(third.messages).toHaveLength(1);
+    expect(JSON.stringify(third.messages[0])).toContain("changed");
   });
 
   it("re-injects after compaction when session projections lose the marker", async () => {
@@ -238,17 +294,28 @@ describe("dsh plugin lifecycle", () => {
       messages: [] as unknown[],
       step: 1,
     };
-    await handler(payload, () => "next");
-    expect(payload.messages).toHaveLength(1);
+    const first = (await handler(payload, enterNext(payload))) as {
+      messages: unknown[];
+    };
+    expect(payload.messages).toHaveLength(0);
+    expect(first.messages).toHaveLength(1);
 
-    await handler({ ...payload, step: 2 }, () => "next");
+    const step2 = { ...payload, step: 2 };
+    const second = (await handler(step2, enterNext(step2))) as {
+      messages: unknown[];
+    };
     expect(calls[1].event).toBe("user-prompt");
-    expect(payload.messages).toHaveLength(1);
+    expect(payload.messages).toHaveLength(0);
+    expect(JSON.stringify(second)).not.toContain("breadcrumb");
 
     visible = false;
-    await handler({ ...payload, step: 3 }, () => "next");
+    const step3 = { ...payload, step: 3 };
+    const third = (await handler(step3, enterNext(step3))) as {
+      messages: unknown[];
+    };
     expect(calls[2].event).toBe("session-start");
-    expect(payload.messages).toHaveLength(1);
+    expect(payload.messages).toHaveLength(0);
+    expect(third.messages).toHaveLength(1);
     expect(has).toHaveBeenCalled();
   });
 
@@ -322,6 +389,92 @@ describe("dsh plugin lifecycle", () => {
     expect(calls[2]?.event).toBe("session-start");
     expect(recovered.messages).toHaveLength(2);
     expect(JSON.stringify(recovered.messages[0])).toContain("breadcrumb");
+  });
+
+  it("keeps the pre-step payload read-only and returns identified user messages", async () => {
+    const fake = fakeContext();
+    const runContext = vi.fn(async () => bridgeResponse("breadcrumb"));
+    const handler = createPreStepHandler(
+      fake.ctx,
+      resolveConfig(undefined),
+      handshake,
+      { runContext: runContext as unknown as typeof import("../src/context-bridge.js").runContextBridge, env: {} },
+    );
+    const userMessage = {
+      id: "user-1",
+      role: "user",
+      content: [{ type: "text", text: "continue" }],
+      source: { kind: "user" },
+    };
+    const payload = deepFreeze({
+      agent: { session: { header: { id: "s1" } } },
+      cwd: root,
+      messages: [userMessage],
+      step: 1,
+    });
+    const snapshot = JSON.stringify(payload);
+    const decision = (await handler(payload, strictNext(payload))) as {
+      kind: string;
+      messages: unknown[];
+    };
+    expect(JSON.stringify(payload)).toBe(snapshot);
+    expect(decision.kind).toBe("enter");
+    expect(decision.messages).toHaveLength(2);
+    assertUserMessages(decision.messages);
+    expect(decision.messages[0]).toMatchObject({
+      role: "user",
+      source: { kind: "phronia" },
+    });
+    expect(JSON.stringify(decision.messages[0])).toContain("breadcrumb");
+    expect(decision.messages[1]).toBe(userMessage);
+  });
+
+  it("keeps a child pre-step payload read-only and returns a valid child message", async () => {
+    const fake = fakeContext();
+    const runContext = vi.fn(async () => bridgeResponse("child context"));
+    const handler = createPreStepHandler(
+      fake.ctx,
+      resolveConfig(undefined),
+      handshake,
+      { runContext: runContext as unknown as typeof import("../src/context-bridge.js").runContextBridge, env: {} },
+    );
+    const childMessage = {
+      id: "child-prompt-1",
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: "Active task: .phronia/tasks/x\nYou are phronia-agent-implement.",
+        },
+      ],
+      source: { kind: "user" },
+    };
+    const payload = deepFreeze({
+      agent: {
+        type: "subagent",
+        parentSessionId: "parent",
+        session: { header: { id: "child" } },
+      },
+      cwd: root,
+      messages: [childMessage],
+      step: 1,
+    });
+    const snapshot = JSON.stringify(payload);
+    const decision = (await handler(payload, strictNext(payload))) as {
+      kind: string;
+      messages: unknown[];
+    };
+    expect(JSON.stringify(payload)).toBe(snapshot);
+    expect(runContext).toHaveBeenCalledTimes(1);
+    expect(decision.kind).toBe("enter");
+    expect(decision.messages).toHaveLength(2);
+    assertUserMessages(decision.messages);
+    expect(decision.messages[0]).toMatchObject({
+      role: "user",
+      source: { kind: "phronia" },
+    });
+    expect(JSON.stringify(decision.messages[0])).toContain("child context");
+    expect(decision.messages[1]).toBe(childMessage);
   });
 
   it("skips subagent sessions in Phase 1", async () => {
@@ -519,8 +672,12 @@ describe("dsh plugin lifecycle", () => {
       messages: [] as unknown[],
       step: 1,
     };
-    await handler(payload, () => "next");
-    const rendered = JSON.stringify(payload.messages[0]);
+    const decision = (await handler(payload, enterNext(payload))) as {
+      kind: string;
+      messages: unknown[];
+    };
+    expect(payload.messages).toHaveLength(0);
+    const rendered = JSON.stringify(decision.messages[0]);
     expect(rendered).toContain("Phronia dsh host:");
     expect(rendered).toContain("phronia_dispatch=no");
     expect(rendered).toContain("phronia_wait=yes");
@@ -584,15 +741,24 @@ describe("dsh plugin lifecycle", () => {
         registry,
       },
     );
-    await handler(child, () => "next");
+    const first = (await handler(child, enterNext(child))) as {
+      kind: string;
+      messages: unknown[];
+    };
     // The dispatch evaluated the plan once; the child reused the cached plan.
     expect(runContext).toHaveBeenCalledTimes(1);
-    expect(child.messages).toHaveLength(2);
-    expect(JSON.stringify(child.messages[0])).toContain("context");
+    expect(child.messages).toHaveLength(1);
+    expect(first.messages).toHaveLength(2);
+    expect(JSON.stringify(first.messages[0])).toContain("context");
 
-    await handler(child, () => "next");
+    const second = (await handler(child, enterNext(child))) as {
+      kind: string;
+      messages: unknown[];
+    };
     expect(runContext).toHaveBeenCalledTimes(1);
-    expect(child.messages).toHaveLength(2);
+    expect(child.messages).toHaveLength(1);
+    expect(second.messages).toHaveLength(1);
+    expect(JSON.stringify(second)).not.toContain("context");
   });
 
   it("writes evidence for every registered surface", async () => {

@@ -11,9 +11,9 @@ import type { DshHandshakeMeta } from "../src/handshake.js";
 import { DispatchInjections } from "../src/injection.js";
 import {
   createDispatchHandler,
-  injectChildFallback,
   normalizeDshRole,
   parseActiveTask,
+  resolveChildContext,
   roleFromText,
 } from "../src/subagent.js";
 
@@ -227,14 +227,15 @@ describe("tools/pre-execute dispatch", () => {
     const childRun = vi.fn(async () => {
       throw new Error("cached plan should avoid a second bridge call");
     });
-    const injected = await injectChildFallback(child, ctx, config, handshake, {
+    const rendered = await resolveChildContext(child, ctx, config, handshake, {
       runContext: childRun as unknown as typeof import("../src/context-bridge.js").runContextBridge,
       env: {},
       registry,
     });
-    expect(injected).toBe(true);
+    expect(rendered).not.toBeNull();
     expect(childRun).not.toHaveBeenCalled();
-    expect(JSON.stringify(child.messages[0])).toContain("wrapped prompt");
+    expect(rendered?.rendered).toContain("wrapped prompt");
+    expect(child.messages).toHaveLength(1);
     expect(ctx.logger.warn).toHaveBeenCalledWith(
       expect.stringContaining("cannot rewrite sub-agent arguments"),
     );
@@ -342,10 +343,12 @@ describe("child-side fallback", () => {
     };
   }
 
-  it("injects the child plan at the first step on the primary path", async () => {
+  it("resolves the child plan at the first step on the primary path", async () => {
     const runContext = vi.fn(async () => accept("child context"));
     const payload = childPayload();
-    const injected = await injectChildFallback(
+    Object.freeze(payload.messages);
+    Object.freeze(payload);
+    const rendered = await resolveChildContext(
       payload,
       { logger: { warn: vi.fn() } },
       config,
@@ -356,16 +359,16 @@ describe("child-side fallback", () => {
         registry: new DispatchInjections(),
       },
     );
-    expect(injected).toBe(true);
+    expect(rendered).not.toBeNull();
     expect(runContext).toHaveBeenCalledTimes(1);
-    expect(payload.messages).toHaveLength(2);
-    expect(JSON.stringify(payload.messages[0])).toContain("child context");
+    expect(payload.messages).toHaveLength(1);
+    expect(rendered?.rendered).toContain("child context");
   });
 
   it("prefers the session gate over its own project-root probe", async () => {
     const runContext = vi.fn(async () => accept("child context"));
     const observeProjectRoot = vi.fn(() => null);
-    const injected = await injectChildFallback(
+    const rendered = await resolveChildContext(
       childPayload(),
       { logger: { warn: vi.fn() } },
       config,
@@ -377,12 +380,12 @@ describe("child-side fallback", () => {
         observeProjectRoot,
       },
     );
-    expect(injected).toBe(false);
+    expect(rendered).toBeNull();
     expect(observeProjectRoot).toHaveBeenCalledWith("child", root);
     expect(runContext).not.toHaveBeenCalled();
   });
 
-  it("reuses the dispatch plan and injects it only once", async () => {
+  it("reuses the dispatch plan and resolves it only once", async () => {
     const registry = new DispatchInjections();
     const dispatchRun = vi.fn(async () => accept("dispatch context"));
     const dispatch = createDispatchHandler(
@@ -409,33 +412,33 @@ describe("child-side fallback", () => {
       registry,
       injected: new Set<string>(),
     };
-    const first = await injectChildFallback(
+    const first = await resolveChildContext(
       payload,
       { logger: { warn: vi.fn() } },
       config,
       handshake,
       deps,
     );
-    expect(first).toBe(true);
+    expect(first).not.toBeNull();
     expect(dispatchRun).toHaveBeenCalledTimes(1);
     expect(childRun).not.toHaveBeenCalled();
-    expect(payload.messages).toHaveLength(2);
-    expect(JSON.stringify(payload.messages[0])).toContain("dispatch context");
+    expect(payload.messages).toHaveLength(1);
+    expect(first?.rendered).toContain("dispatch context");
 
-    const second = await injectChildFallback(
+    const second = await resolveChildContext(
       payload,
       { logger: { warn: vi.fn() } },
       config,
       handshake,
       deps,
     );
-    expect(second).toBe(false);
-    expect(payload.messages).toHaveLength(2);
+    expect(second).toBeNull();
+    expect(payload.messages).toHaveLength(1);
   });
 
-  it("never treats a main session as a child fallback", async () => {
+  it("never treats a main session as a child session", async () => {
     const runContext = vi.fn(async () => accept("unused"));
-    const injected = await injectChildFallback(
+    const rendered = await resolveChildContext(
       {
         agent: { session: { header: { id: "main" } } },
         cwd: root,
@@ -449,7 +452,7 @@ describe("child-side fallback", () => {
         env: {},
       },
     );
-    expect(injected).toBe(false);
+    expect(rendered).toBeNull();
     expect(runContext).not.toHaveBeenCalled();
   });
 
@@ -489,7 +492,7 @@ describe("child-side fallback", () => {
       turn: 1,
       step: 1,
     };
-    const injected = await injectChildFallback(
+    const rendered = await resolveChildContext(
       payload,
       { logger: { warn: vi.fn() } },
       config,
@@ -500,7 +503,9 @@ describe("child-side fallback", () => {
         registry: new DispatchInjections(),
       },
     );
-    expect(injected).toBe(true);
+    expect(rendered).not.toBeNull();
+    expect(rendered?.rendered).toContain("child context");
+    expect(payload.messages).toHaveLength(1);
     expect(calls[0]).toMatchObject({
       event: "subagent-spawn",
       sessionId: "child",
@@ -541,7 +546,7 @@ describe("child-side fallback", () => {
       ],
       step: 1,
     };
-    const injected = await injectChildFallback(
+    const rendered = await resolveChildContext(
       payload,
       { logger: { warn: vi.fn() } },
       config,
@@ -552,17 +557,16 @@ describe("child-side fallback", () => {
         registry,
       },
     );
-    expect(injected).toBe(true);
+    expect(rendered).not.toBeNull();
     expect(childRun).not.toHaveBeenCalled();
-    expect(JSON.stringify(payload.messages[0])).toContain(
-      "cached child context",
-    );
+    expect(rendered?.rendered).toContain("cached child context");
+    expect(payload.messages).toHaveLength(1);
   });
 
   it("does not classify 0.4 side or rewind sessions as subagents", async () => {
     for (const origin of ["side", "rewind"] as const) {
       const runContext = vi.fn(async () => accept("unused"));
-      const injected = await injectChildFallback(
+      const rendered = await resolveChildContext(
         {
           agent: {
             session: {
@@ -587,7 +591,7 @@ describe("child-side fallback", () => {
           env: {},
         },
       );
-      expect(injected, origin).toBe(false);
+      expect(rendered, origin).toBeNull();
       expect(runContext).not.toHaveBeenCalled();
     }
   });

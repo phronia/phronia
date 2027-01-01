@@ -1,0 +1,4 @@
+{"file": ".phronia/spec/cli/backend/platform-integration.md", "reason": "DSH host plugin injection, child context push, and evidence contracts"}
+{"file": ".phronia/spec/cli/backend/adapter-generations.md", "reason": "DSH adapter generations, host-plugin activation, and pre-step behavior"}
+{"file": ".phronia/spec/cli/unit-test/conventions.md", "reason": "Regression-test requirement and @phronia/dsh test layout"}
+{"file": "docs/adr/0016-dsh-host-plugin.md", "reason": "Architecture decisions for the dsh plugin pre-step delivery contract"}

@@ -1,10 +1,15 @@
 /**
- * Context rendering, digesting, and step-message insertion.
+ * Context rendering, digesting, and step-message construction.
  *
  * The plugin renders the core plan's blocks; it does not decide what the
  * blocks say. A stable digest over the ordered block texts plus session/task
  * facts is the dedupe key, so an unchanged turn skips re-injection and a
  * changed task or status lands exactly once.
+ *
+ * This module is pure with respect to host state. The `agent/pre-step` event
+ * payload is read-only input: model-visible context is delivered only through
+ * the `PreStepDecision.messages` array, and every injected message is built by
+ * `phroniaMessage()`.
  */
 
 import { createHash, randomUUID } from "node:crypto";
@@ -34,25 +39,16 @@ export interface DshContextResponse {
   diagnostics?: readonly unknown[];
 }
 
-export interface DshMessage {
-  id?: string;
-  role?: string;
-  content?: unknown;
-  source?: unknown;
-  [key: string]: unknown;
-}
-
-export interface DshInbox {
-  prepend?: (message: DshMessage) => void;
-  replace?: (
-    match: (message: DshMessage) => boolean,
-    message: DshMessage,
-  ) => void;
-}
-
-export interface DshStepPayload {
-  messages?: unknown[];
-  inbox?: DshInbox;
+/**
+ * The identified user message shape dsh expects on the transcript and in a
+ * `PreStepDecision`. Built-in pre-step listeners read `source.kind` on every
+ * message, so both `id` and `source` are required.
+ */
+export interface DshUserMessage {
+  id: string;
+  role: "user";
+  content: readonly unknown[];
+  source: { kind: string; [key: string]: unknown };
   [key: string]: unknown;
 }
 
@@ -171,46 +167,11 @@ export function hasMarker(messages: unknown, marker: string): boolean {
 }
 
 /**
- * Insert one rendered breadcrumb into the step payload.
- *
- * - Step 1 (or a compaction re-inject) prefers the host inbox prepend API;
- *   otherwise it is unshifted onto `messages`.
- * - Later steps replace a prior breadcrumb (inbox) or strip + append to
- *   `messages`, so only one breadcrumb is visible per turn.
- */
-export function applyPhroniaMessage(
-  payload: DshStepPayload,
-  rendered: string,
-  options: { first: boolean },
-): "inbox" | "messages" | "none" {
-  if (rendered.length === 0) return "none";
-  const message: DshMessage = { role: "user", content: rendered };
-  const inbox = payload.inbox;
-  if (options.first && typeof inbox?.prepend === "function") {
-    inbox.prepend(message);
-    return "inbox";
-  }
-  if (!options.first && typeof inbox?.replace === "function") {
-    inbox.replace(isPhroniaMessage, message);
-    return "inbox";
-  }
-  if (!Array.isArray(payload.messages)) return "none";
-  const cleaned = stripPhroniaMessages(payload.messages);
-  if (options.first) {
-    cleaned.unshift(message);
-  } else {
-    cleaned.push(message);
-  }
-  payload.messages = cleaned;
-  return "messages";
-}
-
-/**
  * Build the identified user message dsh expects in a `PreStepDecision`.
  * `content` is a ContentBlock array and `source` carries the host-visible
  * marker the transcript and the E2E harness look for.
  */
-export function phroniaMessage(rendered: string): DshMessage {
+export function phroniaMessage(rendered: string): DshUserMessage {
   return {
     id: randomUUID(),
     role: "user",
@@ -223,9 +184,10 @@ export function phroniaMessage(rendered: string): DshMessage {
  * Inject the rendered context into a `PreStepDecision`.
  *
  * The `agent/pre-step` waterfall delivers model-visible input through the
- * decision's `messages`; mutating the event payload has no effect. `first`
- * prepends for session start/compaction, later steps append after stripping any
- * prior Phronia message so only one breadcrumb is visible.
+ * decision's `messages`; mutating the event payload has no effect and would
+ * expose malformed messages to downstream listeners. `first` prepends for
+ * session start/compaction, later steps append after stripping any prior
+ * Phronia message so only one breadcrumb is visible.
  */
 export function injectPhroniaDecision(
   decision: unknown,
