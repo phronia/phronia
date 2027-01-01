@@ -1,5 +1,5 @@
 schema_version = 1
-logical_date = "2026-12-31"
+logical_date = "2027-01-02"
 build_number = 1
-last_issued_version = "2612.31.1"
+last_issued_version = "2701.2.1"
 last_time_source = "ntp"

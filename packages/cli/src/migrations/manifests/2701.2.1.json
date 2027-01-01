@@ -1,0 +1,9 @@
+{
+  "version": "2701.2.1",
+  "description": "Fix dsh pre-step payload contract and standard-preset crash",
+  "breaking": false,
+  "recommendMigrate": false,
+  "changelog": "- `@phronia/dsh` no longer mutates the `agent/pre-step` payload or inserts a source-less user message; context is delivered only through the `enter` decision's identified `messages`, fixing `Cannot read properties of undefined (reading 'kind')` in the desktop/web standard preset.\n- Child context resolution returns the rendered context to the pre-step adapter instead of writing the child payload, with frozen-payload and strict downstream-listener regression tests.",
+  "migrations": [],
+  "notes": "No migration required. Upgrade `@phronia/dsh` to receive the pre-step payload fix."
+}

@@ -365,7 +365,7 @@
     ".zcode/hooks/inject-workflow-state.py": "6e61c1bb357b49915d550d5b9e61ac82f9f414f66da9b8eff61cd1d60c91c379",
     ".zcode/hooks/phronia-hook.py": "95c16cc429047b3f95f4b18886ae8ac1f36d95db217988f9f6921e70783d99a0",
     ".zcode/hooks/session-start.py": "df307bc62d68828b9d7d7cf4ffe6e678f01ae9e8eedf3187cd4b80e25613f617",
-    ".zcode/plugins/phronia/.zcode-plugin/plugin.json": "7318dee39fd10eaa37f86e9819928e90aa106b80cc67241ed221de2371fce1bd",
+    ".zcode/plugins/phronia/.zcode-plugin/plugin.json": "001de4be22c6e4c7e82e8fc19a1653655d0b2a1c3c8646be06dd0c596075327b",
     ".zcode/plugins/phronia/hooks/hooks.json": "d9b13547c5e4d4b12babe91bb794ff8bdb3320b34be10d3ed4bbbea3fb6076b5",
     ".zcode/plugins/phronia/hooks/bridge.mjs": "afb7335d4b557a04ba8e03559335a17eb5d0cf58d6d183057e5aae6657f6a196"
   }
