@@ -33,6 +33,15 @@
       "last_error": null,
       "log_ref": ".phronia/.runtime/integration-logs/dsh-pre-step-payload-contract-2027-01-01T16-24-28-525Z.log",
       "updated_at": "2027-01-01T16:24:28.595Z"
+    },
+    "spec_sync": {
+      "status": "synced",
+      "commit": "dd958bbbb30dc086299cd4d48ccdcc94c223acad",
+      "synced_at": "2027-01-01T16:26:31.576Z",
+      "refs": [
+        ".phronia/tasks/01-01-dsh-pre-step-payload-contract"
+      ],
+      "mode": "agent"
     }
   }
 }
