@@ -102,3 +102,27 @@ Completed the jdjingdian joiner onboarding task in the current Codex session: re
 ### Next Steps
 
 - None - task complete
+
+
+## Session 4: Fix dsh pre-step payload contract
+<!-- phronia-session: v=2 fp=52b273c4b98a6d52 -->
+
+**Date**: 2027-01-02
+**Task**: Fix dsh pre-step payload contract
+**Package**: cli
+**Branch**: `main`
+
+### Summary
+
+Removed agent/pre-step payload mutation in @phronia/dsh; context is delivered only through identified PreStepDecision messages, child context resolution returns rendered data, and frozen-payload plus strict downstream-listener regression tests cover the standard-preset crash. Also restored the config.yaml template hash receipt so the dogfood idempotence guard stays green.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `2ac5a906` | fix(dsh): keep agent/pre-step payload read-only |
+| `99d66a4b` | fix(phronia): restore config template hash receipt |
+
+### Status
+
+[OK] **Completed**

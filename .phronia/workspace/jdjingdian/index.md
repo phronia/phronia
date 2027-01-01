@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 3
-- **Last Active**: 2026-05-09
+- **Total Sessions**: 4
+- **Last Active**: 2027-01-02
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~104 | Active |
+| `journal-1.md` | ~128 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 4 | 2027-01-02 | Fix dsh pre-step payload contract | `2ac5a906`, `99d66a4b` | `main` |
 | 3 | 2026-05-09 | Complete joiner onboarding | - | `main` |
 | 2 | 2026-05-09 | Preserve trellis-start update hint | `12c5c6c` | `main` |
 | 1 | 2026-05-09 | Check Trellis update hint during session start | `bea047c316715b53900611387d1fd0e212d0029e` | `main` |
