@@ -1,13 +1,17 @@
-import { existsSync } from "node:fs";
+import fs, { existsSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   compareDrift,
+  gitIgnoredPaths,
   loadBaseline,
   parseUpdateDryRun,
   runUpdateDryRun,
   structuralDrift,
+  withoutGitIgnored,
 } from "../src/idempotence.js";
 
 const REPO_ROOT = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
@@ -52,6 +56,49 @@ describe("idempotence report parsing", () => {
     );
     expect(report.modified).toEqual([".phronia/workflow.md"]);
   });
+
+  it("excludes gitignored generated files from every drift category", () => {
+    const report = parseUpdateDryRun(
+      [
+        "  New files (will add):",
+        "    + .zcode/hooks/new.py",
+        "    + .claude/agents/new.md",
+        "  Template updated (will auto-update):",
+        "    ↑ .phronia/scripts/task.py",
+        "  Modified by you (need your decision):",
+        "    ? .zcode/plugins/phronia/.zcode-plugin/plugin.json",
+        "    ? .phronia/config.yaml",
+        "  Deleted by you (preserved):",
+        "    ✕ .zcode/hooks/session-start.py",
+      ].join("\n"),
+    );
+    const filtered = withoutGitIgnored(report, [
+      ".zcode/hooks/new.py",
+      ".zcode/plugins/phronia/.zcode-plugin/plugin.json",
+      ".zcode/hooks/session-start.py",
+    ]);
+    expect(filtered.newFiles).toEqual([".claude/agents/new.md"]);
+    expect(filtered.templateUpdated).toEqual([".phronia/scripts/task.py"]);
+    expect(filtered.modified).toEqual([".phronia/config.yaml"]);
+    expect(filtered.deleted).toEqual([]);
+    expect(structuralDrift(filtered)).toEqual([
+      ".claude/agents/new.md",
+      ".phronia/scripts/task.py",
+    ]);
+  });
+
+  it("identifies paths ignored by the repository git rules", () => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), "phronia-ignore-probe-"));
+    try {
+      spawnSync("git", ["init", "-q"], { cwd: repo });
+      fs.writeFileSync(path.join(repo, ".gitignore"), "generated/\n");
+      expect(
+        gitIgnoredPaths(repo, ["generated/plugin.json", "src/index.ts"]),
+      ).toEqual(["generated/plugin.json"]);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
 });
 
 describe.skipIf(!existsSync(CLI_ENTRY))("dogfood idempotence", () => {
@@ -61,10 +108,17 @@ describe.skipIf(!existsSync(CLI_ENTRY))("dogfood idempotence", () => {
       const report = runUpdateDryRun(REPO_ROOT);
       expect(report.exitCode, report.raw.slice(-2_000)).toBe(0);
 
-      expect(structuralDrift(report)).toEqual([]);
+      const ignoredPaths = gitIgnoredPaths(REPO_ROOT, [
+        ...report.newFiles,
+        ...report.templateUpdated,
+        ...report.modified,
+        ...report.deleted,
+      ]);
+      const committedReport = withoutGitIgnored(report, ignoredPaths);
+      expect(structuralDrift(committedReport)).toEqual([]);
 
       const baseline = await loadBaseline(BASELINE);
-      const comparison = compareDrift(report, baseline);
+      const comparison = compareDrift(committedReport, baseline);
       expect(
         comparison.newDrift,
         `New drift. Either fix the template/dogfood mismatch or record it intentionally:\n${comparison.newDrift.join("\n")}`,

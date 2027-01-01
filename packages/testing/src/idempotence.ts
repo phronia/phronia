@@ -158,3 +158,50 @@ export function compareDrift(
 export function structuralDrift(report: DryRunReport): string[] {
   return [...report.newFiles, ...report.templateUpdated].sort();
 }
+
+/**
+ * Return the subset of `paths` ignored by the repository's git rules.
+ *
+ * Used to distinguish generated per-checkout files from committed template
+ * drift: a gitignored file is deliberately absent from a fresh clone.
+ */
+export function gitIgnoredPaths(
+  repoRoot: string,
+  paths: readonly string[],
+): string[] {
+  if (paths.length === 0) return [];
+  const result = spawnSync("git", ["check-ignore", "--stdin"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+    input: `${paths.join("\n")}\n`,
+  });
+  if (result.status !== 0 && result.status !== 1) return [];
+  return (result.stdout ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+}
+
+/**
+ * Drop gitignored paths from every drift category.
+ *
+ * Generated machine-local files (for example `.zcode/hooks/` and
+ * `.zcode/plugins/`) are gitignored and intentionally absent in a fresh
+ * checkout; they are not committed-repository drift even though `update`
+ * reports them as missing or new.
+ */
+export function withoutGitIgnored(
+  report: DryRunReport,
+  ignoredPaths: readonly string[],
+): DryRunReport {
+  const ignored = new Set(ignoredPaths);
+  const keep = (files: readonly string[]) =>
+    files.filter((file) => !ignored.has(file));
+  return {
+    ...report,
+    newFiles: keep(report.newFiles),
+    templateUpdated: keep(report.templateUpdated),
+    modified: keep(report.modified),
+    deleted: keep(report.deleted),
+  };
+}
